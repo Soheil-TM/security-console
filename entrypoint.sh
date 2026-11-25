@@ -3,8 +3,14 @@
 # The process then drops privileges. The scanner worker overrides this
 # entrypoint and stays root (Compose still runs it as root in this release).
 set -eu
+# `docker compose run console pytest …` must run that command. Ignoring the
+# arguments boots a second console, and its dispatcher claims scans the UI
+# process still has cached as queued.
 if [ "$(id -u)" != "0" ]; then
-  exec python /app/app.py
+  if [ "$#" -eq 0 ]; then
+    set -- python /app/app.py
+  fi
+  exec "$@"
 fi
 mkdir -p /data
 chown -R 10001:10001 /data
@@ -58,4 +64,7 @@ if [ -f /run/sonar/db_password ]; then
   chmod 400 /run/sonar-private/db_password
   export SONAR_DB_PASSWORD_FILE=/run/sonar-private/db_password
 fi
-exec setpriv --reuid=10001 --regid=10001 --clear-groups --inh-caps=-all python /app/app.py
+if [ "$#" -eq 0 ]; then
+  set -- python /app/app.py
+fi
+exec setpriv --reuid=10001 --regid=10001 --clear-groups --inh-caps=-all "$@"

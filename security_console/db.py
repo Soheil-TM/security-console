@@ -1171,6 +1171,22 @@ def list_scan_rows() -> list[dict[str, Any]]:
     return [scan_from_row(dict(row)) for row in rows]
 
 
+def list_ci_reuse_candidates(project_id: int, recent_hours: int) -> list[dict[str, Any]]:
+    """Read active or reusable completed scans from the shared queue."""
+    with connect() as conn:
+        rows = conn.execute(
+            _SCAN_SELECT + """
+            WHERE (s.project_id = %s OR s.project_id IS NULL)
+              AND (s.status IN ('queued', 'running')
+                   OR (s.status = 'done' AND %s > 0
+                       AND COALESCE(s.finished_at, s.created_at) >=
+                           now() - %s * interval '1 hour'))
+            """,
+            (project_id, recent_hours, recent_hours),
+        ).fetchall()
+    return [scan_from_row(dict(row)) for row in rows]
+
+
 def get_scan_row(scan_id: str) -> dict[str, Any] | None:
     """Return one scan, or None."""
 
@@ -3947,7 +3963,6 @@ def _reject_live_db_when_testing(target: str, *, via_url: bool) -> None:
 
     if os.environ.get("CONSOLE_ALLOW_TEST_DB_WIPE", "").strip() != "1":
         return
-    name = target
     if via_url:
         from urllib.parse import urlparse
 

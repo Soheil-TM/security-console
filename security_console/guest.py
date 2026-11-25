@@ -54,6 +54,42 @@ def parse_guest_scan(
         fields = {"target": "image", "repo": "", "image": image, "tools": ["trivy"]}
         return fields, secrets, ""
     repo = str(body.get("repo") or "").strip()
+    # #region agent log
+    try:
+        import json as _json, time as _time
+        from pathlib import Path as _Path
+        _parsed = urlparse(repo)
+        _path = (_parsed.path or "").rstrip("/")
+        _parts = [p for p in _path.split("/") if p]
+        _dbg = {
+            "sessionId": "4a0a8b",
+            "hypothesisId": "H1",
+            "location": "guest.py:parse_guest_scan",
+            "message": "guest repo parse",
+            "data": {
+                "valid_repo": bool(valid_repo(repo)),
+                "host": (_parsed.hostname or "")[:80],
+                "path_parts": len(_parts),
+                "looks_releases": "/releases/" in _path.lower(),
+                "looks_tag": "/tag/" in _path.lower() or "/tags/" in _path.lower(),
+                "ends_git": _path.endswith(".git"),
+                "tools": list(tools),
+            },
+            "timestamp": int(_time.time() * 1000),
+        }
+        for _p in (
+            _Path("/host-cursor/debug-4a0a8b.log"),
+            _Path("/home/402iti002/.cursor/debug-4a0a8b.log"),
+        ):
+            try:
+                with _p.open("a", encoding="utf-8") as _f:
+                    _f.write(_json.dumps(_dbg) + "\n")
+                break
+            except OSError:
+                continue
+    except Exception:
+        pass
+    # #endregion
     if not valid_repo(repo) or "." not in (urlparse(repo).hostname or ""):
         return None, {}, "Repository URL must be a full http or https address."
     if not tools:

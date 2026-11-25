@@ -87,7 +87,7 @@ DATA = Path(os.environ.get("DATA_DIR", "/data"))
 RESTART_ERROR = "The console restarted during the scan."
 WORKER_GONE_ERROR = "The scanner no longer has this scan."
 # Bump when the console shell HTML/JS must replace an open tab (SPA).
-SHELL_BUILD = "2026-11-15-class-integrity"
+SHELL_BUILD = "2026-11-25-ci-reports"
 
 lock = threading.Lock()
 scans: dict[str, dict[str, Any]] = {}
@@ -301,6 +301,50 @@ def _with_queue_fields(item: dict[str, Any]) -> dict[str, Any]:
     return attach_queue_position(item, list(scans.values()))
 
 
+def _db_supersedes(current: dict[str, Any], fresh: dict[str, Any]) -> bool:
+    """Return whether Postgres has moved past this process's cached row.
+
+    Another console can claim and finish a scan. This process would otherwise
+    keep serving the queued copy it stored when the scan was created.
+    """
+
+    current_status = str(current.get("status") or "")
+    fresh_status = str(fresh.get("status") or "")
+    if fresh_status in {"done", "failed"} and current_status in {"queued", "running"}:
+        return True
+    if fresh_status == "running" and current_status == "queued":
+        return True
+    return False
+
+
+def _refresh_active_scans() -> None:
+    """Replace cached queued/running rows when Postgres is ahead."""
+
+    with lock:
+        active_ids = [
+            scan_id
+            for scan_id, item in scans.items()
+            if item.get("status") in {"queued", "running"}
+        ]
+        for scan_id in active_ids:
+            try:
+                fresh = db.get_scan_row(scan_id)
+            except psycopg.Error:
+                app.logger.error("scan refresh failed id=%s", scan_id)
+                continue
+            if not isinstance(fresh, dict):
+                continue
+            current = scans.get(scan_id)
+            if current is None or not _db_supersedes(current, fresh):
+                continue
+            scans[scan_id] = fresh
+            app.logger.info(
+                "refreshed scan cache id=%s status=%s",
+                scan_id,
+                fresh.get("status"),
+            )
+
+
 def execute_scan(scan_id: str) -> None:
     with lock:
         item = scans.get(scan_id)
@@ -397,6 +441,43 @@ def execute_scan(scan_id: str) -> None:
             current["phase"] = ""
             current["finished_at"] = utcnow()
             save_scan(current)
+            # #region agent log
+            try:
+                import json as _json
+                import time as _time
+                from pathlib import Path as _Path
+                from urllib.parse import urlparse as _urlparse
+
+                _repo = str(current.get("repo") or "")
+                _path = (_urlparse(_repo).path or "").lower()
+                _dbg = {
+                    "sessionId": "4a0a8b",
+                    "hypothesisId": "H2",
+                    "location": "app.py:execute_scan:finish",
+                    "message": "guest_or_user scan finished",
+                    "data": {
+                        "scan_id": str(scan_id),
+                        "status": str(current.get("status") or ""),
+                        "failure_reason": str(current.get("failure_reason") or ""),
+                        "is_guest": bool(current.get("guest")),
+                        "looks_releases": "/releases/" in _path,
+                        "error_prefix": str(current.get("error") or "")[:160],
+                    },
+                    "timestamp": int(_time.time() * 1000),
+                }
+                for _p in (
+                    _Path("/host-cursor/debug-4a0a8b.log"),
+                    _Path("/home/402iti002/.cursor/debug-4a0a8b.log"),
+                ):
+                    try:
+                        with _p.open("a", encoding="utf-8") as _f:
+                            _f.write(_json.dumps(_dbg) + "\n")
+                        break
+                    except OSError:
+                        continue
+            except Exception:
+                pass
+            # #endregion
     except Exception as exc:
         text = str(exc)
         for value in locals().get("secrets", {}).values():
@@ -676,6 +757,7 @@ def list_scans() -> Response:
     except psycopg.Error:
         app.logger.error("group lookup failed")
         return jsonify({"error": "Sign-in is unavailable."}), 503
+    _refresh_active_scans()
     with lock:
         items = [_with_queue_fields(item) for item in scans.values()]
     visible = recent_per_project(
@@ -690,6 +772,7 @@ def list_scans() -> Response:
 @app.get("/api/scans/<scan_id>")
 def get_scan(scan_id: str) -> View:
     user = getattr(g, "user", None) or {}
+    _refresh_active_scans()
     with lock:
         item = scans.get(scan_id)
         if not item:
@@ -736,6 +819,42 @@ def create_guest_scan() -> Response:
         guest = guest_session_key(cookie)
     body = request.get_json(silent=True)
     fields, one_time, error = parse_guest_scan(body)
+    # #region agent log
+    try:
+        import json as _json
+        import time as _time
+        from pathlib import Path as _Path
+        from urllib.parse import urlparse as _urlparse
+
+        _repo = str((fields or {}).get("repo") or (body or {}).get("repo") or "")
+        _path = (_urlparse(_repo).path or "").lower()
+        _dbg = {
+            "sessionId": "4a0a8b",
+            "hypothesisId": "H1",
+            "location": "app.py:create_guest_scan",
+            "message": "guest scan create result",
+            "data": {
+                "accepted": fields is not None,
+                "error": (error or "")[:120],
+                "looks_releases": "/releases/" in _path,
+                "looks_tag": "/tag/" in _path or "/tags/" in _path,
+                "tools": list((fields or {}).get("tools") or []),
+            },
+            "timestamp": int(_time.time() * 1000),
+        }
+        for _p in (
+            _Path("/host-cursor/debug-4a0a8b.log"),
+            _Path("/home/402iti002/.cursor/debug-4a0a8b.log"),
+        ):
+            try:
+                with _p.open("a", encoding="utf-8") as _f:
+                    _f.write(_json.dumps(_dbg) + "\n")
+                break
+            except OSError:
+                continue
+    except Exception:
+        pass
+    # #endregion
     if fields is None:
         return _guest_reply({"error": error}, 400, cookie)
     force = isinstance(body, dict) and body.get("force") is True
@@ -808,6 +927,7 @@ def create_guest_scan() -> Response:
 @app.get("/api/guest/scans")
 def list_guest_scans() -> Response:
     guest = _guest_key()
+    _refresh_active_scans()
     with lock:
         mine = [
             _with_queue_fields(item)
@@ -821,6 +941,7 @@ def list_guest_scans() -> Response:
 @app.get("/api/guest/scans/<scan_id>")
 def get_guest_scan(scan_id: str) -> View:
     guest = _guest_key()
+    _refresh_active_scans()
     with lock:
         item = scans.get(scan_id)
         if not guest or not item or item.get("guest") != guest:

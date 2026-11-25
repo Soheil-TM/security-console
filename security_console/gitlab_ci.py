@@ -76,19 +76,34 @@ def slug_for_gitlab(base_url: str, gitlab_project_id: int) -> str:
     return f"gl-{digest}-{int(gitlab_project_id)}"
 
 
-def find_gitlab_integration(base_url: str) -> dict[str, Any] | None:
-    """Return the Integration whose normalized base_url matches."""
+def find_gitlab_integration(base_url: str, project_id: int | None = None) -> dict[str, Any] | None:
+    """Prefer the exact saved repository for an admin-linked GitLab project."""
+    from security_console.integrations import _gitlab_repo_address
 
     want = normalize_gitlab_base_url(base_url)
     if want is None:
         return None
+    default = None
+    scoped = {}
     for row in db.integration_secrets():
-        if row.get("kind") != "gitlab":
+        if row.get("kind") != "gitlab" or not row.get("secret"):
             continue
-        have = normalize_gitlab_base_url(str(row.get("base_url") or ""))
-        if have == want and str(row.get("secret") or "").strip():
-            return row
-    return None
+        address = str(row.get("base_url") or "")
+        if normalize_gitlab_base_url(address) != want:
+            continue
+        repository = _gitlab_repo_address(row)
+        if repository:
+            scoped[repository] = row
+        elif default is None:
+            default = row
+    if project_id is not None and scoped:
+        project = db.get_project_by_slug(slug_for_gitlab(want, project_id))
+        link = (project or {}).get("gitlab") or {}
+        if link.get("base_url") == want and link.get("project_id") == project_id:
+            repository = want + "/" + str(link.get("path") or "") + ".git"
+            if repository in scoped:
+                return scoped[repository]
+    return default
 
 
 def resolve_gitlab_project(
@@ -111,7 +126,7 @@ def resolve_gitlab_project(
     if not sha:
         raise GitLabCiError("Commit SHA is invalid.", 400)
 
-    integration = find_gitlab_integration(base)
+    integration = find_gitlab_integration(base, gitlab_project_id)
     if integration is None:
         raise _unavailable("gitlab_instance_not_allowlisted")
 

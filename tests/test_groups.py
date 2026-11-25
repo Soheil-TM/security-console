@@ -36,6 +36,35 @@ def test_members_see_the_group_project_and_not_a_private_one() -> None:
     ) is True
 
 
+def test_project_slug_is_not_opened_by_the_legacy_url() -> None:
+    member = {
+        "role": "developer",
+        "allow_semgrep": True,
+        "allow_checkov": False,
+        "allow_sonar": False,
+        "allow_trivy": False,
+    }
+    keys = {"app", "https://github.com/org/app"}
+    other_project = {
+        "repo": "https://github.com/org/app.git",
+        "project_slug": "secret-notes",
+        "tools": ["semgrep"],
+    }
+    own_project = {
+        "repo": "https://github.com/org/notes.git",
+        "project_slug": "app",
+        "tools": ["semgrep"],
+    }
+    legacy_only = {
+        "repo": "https://github.com/org/app.git",
+        "tools": ["semgrep"],
+    }
+
+    assert can_view_scan(member, other_project, group_keys=keys) is False
+    assert can_view_scan(member, own_project, group_keys=keys) is True
+    assert can_view_scan(member, legacy_only, group_keys=keys) is True
+
+
 def test_a_developer_can_scan_only_a_group_project() -> None:
     developer = {
         "role": "developer",

@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import threading
+import time
 from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
@@ -260,6 +261,7 @@ def _image_scan(job: dict[str, Any], phase: Phase) -> dict[str, Any]:
                 image_ref,
                 str(job.get("registry_username") or ""),
                 password,
+                ca_cert=str(job.get("ca_cert") or ""),
             )
             try:
                 image = client.images.get(image_ref)
@@ -302,8 +304,8 @@ def _image_scan(job: dict[str, Any], phase: Phase) -> dict[str, Any]:
                 limit_path=tmp_dir,
                 limit_bytes=TRIVY_IMAGE_TMP_BYTES,
             )
-            _record(findings, notes, "Trivy", _parse_trivy, code, stdout, stderr)
-            tool_results.append({"tool": "trivy", "status": "ok", "error": ""})
+            summary = _record(findings, "Trivy", _parse_trivy, code, stdout, stderr)
+            tool_results.append({"tool": "trivy", "status": "ok", "error": "", "summary": summary})
         except Exception as exc:
             detail = _redact_job(str(exc), job)
             tool_results.append(
@@ -352,12 +354,25 @@ def _run_sonar(
             token_file=token_file,
         )
         try:
-            code, stdout, stderr = _run(client, spec, SONAR_TIMEOUT)
+            large_project = bool(key) and key == os.getenv("SCANNER_SONAR_LARGE_PROJECT_KEY", "")
+            if large_project:
+                # Analysis and the quality gate can exceed a proxy idle timeout.
+                code, stdout, stderr = _run(client, spec, 1800, poll_status=True)
+            else:
+                code, stdout, stderr = _run(client, spec, SONAR_TIMEOUT)
         except Exception as exc:
             return _empty_sonar(
                 key, _classify_sonar_error(_redact(str(exc), token))
             )
         logs = _redact(stdout + "\n" + stderr, token)
+        if large_project:
+            task_ids = re.findall(r"^SECURITY_CONSOLE_CE_TASK=([A-Za-z0-9_-]{8,100})$", stdout, flags=re.MULTILINE)
+            if code != 0 or len(task_ids) != 1:
+                return _empty_sonar(key, _sonar_failure_detail(logs, code) or "Missing SonarQube compute task ID.")
+            try:
+                return _fetch_sonar_summary(key, token, task_id=task_ids[0])
+            except Exception as exc:
+                return _empty_sonar(key, _redact(str(exc), token)[:1500])
         uploaded = any(
             marker in logs
             for marker in (
@@ -556,7 +571,7 @@ def _sonar_hotspot_list(payload: Any, key: str) -> list[dict[str, Any]]:
     return items
 
 
-def _fetch_sonar_summary(key: str, token: str) -> dict[str, Any]:
+def _fetch_sonar_summary(key: str, token: str, *, task_id: str = "") -> dict[str, Any]:
     import urllib.error
     import urllib.parse
     import urllib.request
@@ -577,7 +592,24 @@ def _fetch_sonar_summary(key: str, token: str) -> dict[str, Any]:
             raise RuntimeError("SonarQube returned an unexpected response.")
         return payload
 
-    gate = sonar_api("/api/qualitygates/project_status", {"projectKey": key})
+    gate_params = {"projectKey": key}
+    if task_id:
+        deadline = time.monotonic() + 1200
+        while True:
+            task = sonar_api("/api/ce/task", {"id": task_id}).get("task") or {}
+            if task.get("id") != task_id or task.get("componentKey") != key:
+                raise RuntimeError("SonarQube returned a different compute task or project.")
+            if task.get("status") == "SUCCESS" and task.get("analysisId"):
+                gate_params = {"analysisId": task["analysisId"]}
+                break
+            if task.get("status") not in ("PENDING", "IN_PROGRESS"):
+                raise RuntimeError(f"SonarQube compute task {task_id}: {task.get('status')} {task.get('errorMessage', '')}")
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"SonarQube compute task {task_id} timed out.")
+            time.sleep(8)
+    gate = sonar_api("/api/qualitygates/project_status", gate_params)
+    if task_id and not (gate.get("projectStatus") or {}).get("status"):
+        raise RuntimeError("The completed SonarQube analysis has no quality gate result.")
     measures = sonar_api(
         "/api/measures/component",
         {
@@ -628,6 +660,10 @@ def _fetch_sonar_summary(key: str, token: str) -> dict[str, Any]:
     except Exception:
         hotspots = []
 
+    if task_id:
+        latest = sonar_api("/api/project_analyses/search", {"project": key, "ps": "1"}).get("analyses") or []
+        if not latest or latest[0].get("key") != gate_params["analysisId"]:
+            raise RuntimeError("Project measures do not belong to this SonarQube analysis.")
     return {
         "project_key": key,
         "quality_gate": (gate.get("projectStatus") or {}).get("status") or "",
@@ -771,7 +807,8 @@ def _refresh_trivy_databases(client: Any) -> str:
     """Fill the shared cache. A failed mirror does not remove what is there."""
 
     def run(spec: dict[str, Any]) -> tuple[int, str, str]:
-        return _run(client, spec, TRIVY_DB_WAIT_SECONDS)
+        internal = spec.get("labels", {}).get("security-console.db-source") == "configured-mirror"
+        return _run(client, spec, 330 if internal else TRIVY_DB_WAIT_SECONDS)
 
     return refresh_trivy_databases(run)
 
@@ -826,6 +863,8 @@ def _run_recorded(
     key = _TOOL_KEYS.get(name, name.lower())
     try:
         code, stdout, stderr = _run(client, spec, timeout)
+        if key != "checkov":
+            summary = _record(findings, name, parser, code, stdout, stderr)
     except Exception as exc:
         detail = _redact_job(str(exc), job)
         failures.append(f"{name}: {detail}")
@@ -851,8 +890,7 @@ def _run_recorded(
             stderr,
         )
     else:
-        _record(findings, notes, name, parser, code, stdout, stderr)
-        tool_results.append({"tool": key, "status": "ok", "error": ""})
+        tool_results.append({"tool": key, "status": "ok", "error": "", "summary": summary})
     if progress is not None:
         progress(
             list(findings),
@@ -936,6 +974,22 @@ def _is_timeout(exc: BaseException) -> bool:
     return "timeout" in name
 
 
+def _poll_container_exit(container: Any, timeout: int) -> dict[str, int]:
+    """Avoid holding an idle Docker HTTP connection while analysis runs."""
+    deadline = time.monotonic() + timeout
+    while True:
+        container.reload()
+        state = container.attrs["State"]
+        if state["Status"] == "exited":
+            return {"StatusCode": int(state["ExitCode"])}
+        if state["Status"] == "dead":
+            raise RuntimeError("Scanner container entered the dead state.")
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Scanner container timed out.")
+        time.sleep(min(5, remaining))
+
+
 def _run(
     client: Any,
     spec: dict[str, Any],
@@ -943,6 +997,7 @@ def _run(
     *,
     limit_path: Path | None = None,
     limit_bytes: int = 0,
+    poll_status: bool = False,
 ) -> tuple[int, str, str]:
     unsafe = (
         uses_docker_socket(spec)
@@ -967,7 +1022,10 @@ def _run(
         watcher.start()
     try:
         try:
-            result = container.wait(timeout=timeout)
+            if poll_status:
+                result = _poll_container_exit(container, timeout)
+            else:
+                result = container.wait(timeout=timeout)
         except Exception as exc:
             with suppress(Exception):
                 container.kill()
@@ -999,19 +1057,34 @@ def _run(
 
 def _record(
     findings: list[dict[str, Any]],
-    notes: list[str],
     name: str,
     parser: Callable[[str], list[dict[str, Any]]],
     code: int,
     stdout: str,
     stderr: str,
-) -> None:
+) -> dict[str, Any]:
+    """A successful process and a valid scanner report are both required."""
+    if code != 0:
+        if name == "Trivy" and ("first run cannot skip" in stderr.lower() or "db error" in stderr.lower()):
+            raise RuntimeError("Trivy vulnerability database is unavailable.")
+        raise RuntimeError(f"{name} exited with status {code}.")
     try:
-        findings.extend(parser(stdout))
-    except json.JSONDecodeError:
-        notes.append(f"{name} output was not JSON:\n" + (stdout or stderr)[-1500:])
-    if code not in (0, 1):
-        notes.append(stderr[-1500:])
+        report = json.loads(stdout)
+    except ValueError:
+        raise RuntimeError(f"{name} did not return a JSON report.") from None
+    if not isinstance(report, dict):
+        raise RuntimeError(f"{name} report is invalid.")
+    if name == "Trivy":
+        results = report.get("Results", [])
+        if (report.get("SchemaVersion") != 2 or not report.get("ArtifactName")
+                or not report.get("ArtifactType") or not isinstance(results, list)):
+            raise RuntimeError("Trivy report is missing artifact metadata.")
+        findings.extend(parse_trivy_report(report))
+        return {"schema_version": 2, "artifact_type": report["ArtifactType"], "result_count": len(results)}
+    if name == "Semgrep" and not isinstance(report.get("results"), list):
+        raise RuntimeError("Semgrep report has no results array.")
+    findings.extend(parser(stdout))
+    return {}
 
 
 def _finish(
@@ -1077,24 +1150,31 @@ def _git_auth_file(directory: Path, job: dict[str, Any]) -> str | None:
     return str(path)
 
 
-def _pull_image(client: Any, ref: str, username: str, password: str) -> None:
-    """Pull one private image through the Docker API. Trivy never sees the password."""
+def _pull_image(client: Any, ref: str, username: str, password: str, ca_cert: str = "") -> None:
+    """Pull a private image. Trivy never receives the registry credentials."""
+
+    def pull(auth: dict[str, str]) -> None:
+        for item in client.api.pull(ref, stream=True, decode=True, auth_config=auth):
+            if isinstance(item, dict) and item.get("error"):
+                raise RuntimeError(str(item["error"]))
 
     try:
-        stream = client.api.pull(
-            ref,
-            stream=True,
-            decode=True,
-            auth_config={"username": username, "password": password},
-        )
+        pull({"username": username, "password": password})
+        return
     except Exception as exc:
-        raise RuntimeError(_hide_secret(str(exc), password)) from None
-    message = ""
-    for item in stream:
-        if isinstance(item, dict) and item.get("error"):
-            message = _hide_secret(str(item["error"]), password)
-    if message:
-        raise RuntimeError(message)
+        detail = _hide_secret(str(exc), password)
+        if not ca_cert or "certificate signed by unknown authority" not in detail.lower():
+            raise RuntimeError(detail) from None
+
+    # Some Docker engines apply the registry CA to manifests but not to OAuth.
+    # Use the saved CA for this one repository's pull-token exchange.
+    from security_console.registry_pull import repository_pull_token
+
+    bearer = repository_pull_token(ref, username, password, ca_cert)
+    try:
+        pull({"registrytoken": bearer, "serveraddress": ref.split("/", 1)[0]})
+    except Exception as exc:
+        raise RuntimeError(_hide_secret(_hide_secret(str(exc), bearer), password)) from None
 
 
 def _redact_job(text: str, job: dict[str, Any]) -> str:

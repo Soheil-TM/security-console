@@ -19,13 +19,14 @@ TRIVY_IMAGE = "aquasec/trivy:0.75.0"
 SONAR_IMAGE = "sonarsource/sonar-scanner-cli:12.2"
 TRIVY_CACHE_VOLUME = "security-console-trivy-cache"
 # Official vulnerability-database mirrors. Every refresh starts at the first.
-TRIVY_VULN_REPOSITORIES = (
+_DB_MIRROR = os.environ.get("SCANNER_TRIVY_DB_MIRROR", "").strip().rstrip("/")
+TRIVY_VULN_REPOSITORIES = ((f"{_DB_MIRROR}/trivy-db:2",) if _DB_MIRROR else ()) + (
     "ghcr.io/aquasecurity/trivy-db:2",
     "public.ecr.aws/aquasecurity/trivy-db:2",
     "mirror.gcr.io/aquasecurity/trivy-db:2",
 )
 # The Java index is a different artifact and uses the :1 tag.
-TRIVY_JAVA_REPOSITORIES = (
+TRIVY_JAVA_REPOSITORIES = ((f"{_DB_MIRROR}/trivy-java-db:1",) if _DB_MIRROR else ()) + (
     "ghcr.io/aquasecurity/trivy-java-db:1",
     "public.ecr.aws/aquasecurity/trivy-java-db:1",
     "mirror.gcr.io/aquasecurity/trivy-java-db:1",
@@ -295,6 +296,17 @@ def trivy_db_update_spec(kind: str, repository: str) -> dict[str, Any]:
         "security-console.role": "scanner",
         "security-console.tool": "trivy-db",
     }
+    # DB archives can exceed the scanner's 256 MiB tmpfs while unpacking.
+    spec["environment"]["TMPDIR"] = "/cache"
+    if _DB_MIRROR and repository.startswith(_DB_MIRROR + "/"):
+        spec["labels"]["security-console.db-source"] = "configured-mirror"
+        command[command.index("--timeout") + 1] = "5m"
+        certificate = os.environ.get("SCANNER_TRIVY_DB_CA_HOST_FILE", "").strip()
+        if certificate:
+            if not os.path.isabs(certificate) or ":" in certificate:
+                raise RuntimeError("Invalid database mirror CA path.")
+            spec["volumes"][certificate] = {"bind": "/run/trivy-db-ca.pem", "mode": "ro"}
+            spec["environment"]["SSL_CERT_FILE"] = "/run/trivy-db-ca.pem"
     return spec
 
 
@@ -344,7 +356,12 @@ keytool -genkeypair -alias unused -keyalg RSA -keysize 2048 \
 keytool -delete -alias unused \
   -keystore /tmp/sonar-client.p12 -storepass unused-store >/dev/null
 mkdir -p /tmp/.scannerwork
-exec sonar-scanner "$@"
+if [ "${SONAR_COLLECT_TASK_ID:-}" = "1" ]; then
+  sonar-scanner "$@"
+  sed -n 's/^ceTaskId=/SECURITY_CONSOLE_CE_TASK=/p' /tmp/.scannerwork/report-task.txt
+else
+  exec sonar-scanner "$@"
+fi
 """
 
 
@@ -363,13 +380,16 @@ def sonar_spec(
     one of those arguments.
     """
 
+    # Only the operator-selected project uses the additional scanner memory.
+    larger_job = bool(project_key) and project_key == os.getenv("SCANNER_SONAR_LARGE_PROJECT_KEY", "")
+    java_heap = "-Xmx1536m" if larger_job else "-Xmx384m"
     spec = _base(
         image=SONAR_IMAGE,
         command=[
             _sonar_host_argument(host_url),
             f"-Dsonar.projectKey={project_key}",
             "-Dsonar.sources=.",
-            "-Dsonar.qualitygate.wait=true",
+            f"-Dsonar.qualitygate.wait={'false' if larger_job else 'true'}",
             "-Dsonar.qualitygate.timeout=480",
             "-Dsonar.scm.disabled=true",
             # Keep the Node analysis bridge lean on small hosts.
@@ -381,7 +401,7 @@ def sonar_spec(
             "-Dsonar.scanner.proxyPort=",
             "-Dsonar.scanner.proxyUser=",
             "-Dsonar.scanner.proxyPassword=",
-            "-Dsonar.scanner.javaOpts=-Xmx384m",
+            f"-Dsonar.scanner.javaOpts={java_heap}",
             "-Dsonar.scanner.truststorePath=/tmp/sonar-truststore",
             "-Dsonar.scanner.truststorePassword=changeit",
             "-Dsonar.scanner.keystorePath=/tmp/sonar-client.p12",
@@ -396,17 +416,19 @@ def sonar_spec(
         environment={
             "SONAR_HOST_URL": host_url,
             "SONAR_TOKEN_FILE": "/run/secrets/sonar_token",
-            "SONAR_SCANNER_JAVA_OPTS": "-Xmx384m",
+            "SONAR_SCANNER_JAVA_OPTS": java_heap,
             "HOME": "/tmp",
             "TMPDIR": "/tmp",
         },
         working_dir="/usr/src",
-        # JS/CSS analysis starts a Node bridge beside the JVM; 896m starved it
-        # (bridge 300s timeout). Match Checkov's headroom; keep Java at 384m.
-        mem_limit="2048m",
+        # The Node analysis bridge shares this limit with the scanner JVM.
+        mem_limit="3072m" if larger_job else "2048m",
         read_only=False,
         user=_user_for("sonar"),
     )
+    if larger_job:
+        spec["command"].append("-Dsonar.scanner.metadataFilePath=/tmp/.scannerwork/report-task.txt")
+        spec["environment"]["SONAR_COLLECT_TASK_ID"] = "1"
     spec["nano_cpus"] = 2_000_000_000
     spec["labels"] = {
         "security-console.role": "scanner",

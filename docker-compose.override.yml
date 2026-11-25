@@ -5,8 +5,20 @@
 # appending, including releases that do not support the !override tag.
 
 services:
+  scanner:
+    environment:
+      SCANNER_SONAR_LARGE_PROJECT_KEY: "sc-e790494210492cdb67374ba8283ec76d91e1b9fc"
+      SCANNER_TRIVY_DB_MIRROR: "192.168.114.73:5050/root/mirror/aquasec"
+      SCANNER_TRIVY_DB_CA_HOST_FILE: "/home/402iti002/security-console/gitlab-registry-5050.pem"
+    volumes:
+      - ./security_console/runner.py:/app/security_console/runner.py:ro
+      - ./security_console/runtime.py:/app/security_console/runtime.py:ro
+      - ./security_console/registry_pull.py:/app/security_console/registry_pull.py:ro
   console:
     ports:
       - "8091:8080"
     volumes:
       - /home/402iti002/.cursor:/host-cursor
+      - ./app.py:/app/app.py:ro
+      - ./templates/index.html:/app/templates/index.html:ro
+      - ./entrypoint.sh:/app/entrypoint.sh:ro

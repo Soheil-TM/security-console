@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from security_console.integrations import (
+    _registry_bearer_token,
     credentials_for,
     join_registry_image,
     matching_github,
@@ -97,6 +98,27 @@ def test_a_repository_uses_the_longest_gitlab_match() -> None:
     assert match is not None
     assert match["secret"] == "b"
     assert matching_gitlab("https://github.com/org/app.git", rows) is None
+
+
+def test_a_sibling_path_does_not_take_the_gitlab_token() -> None:
+    rows = [
+        {
+            "kind": "gitlab",
+            "base_url": "https://gitlab.example.com/team",
+            "secret": "team",
+        },
+        {"kind": "gitlab", "base_url": "", "secret": "blank"},
+    ]
+
+    stolen = matching_gitlab(
+        "https://gitlab.example.com/team-other/app.git",
+        rows,
+    )
+    kept = matching_gitlab("https://gitlab.example.com/team/app.git", rows)
+
+    assert stolen is None
+    assert kept is not None
+    assert kept["secret"] == "team"
 
 
 def test_a_repository_uses_the_longest_github_match() -> None:
@@ -216,3 +238,98 @@ def test_parse_job_keeps_a_token_out_of_the_repository_url() -> None:
                 "clone_token": "has a space",
             }
         )
+
+
+def test_bearer_realm_cannot_leave_the_registry_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: dict[str, str] = {}
+
+    monkeypatch.setattr(
+        "security_console.integrations.clone_pins",
+        lambda _url: ["registry.example:443:203.0.113.10"],
+    )
+
+    def fake_http(url: str, **kwargs: object) -> tuple[int, dict[str, str]]:
+        headers = kwargs.get("headers")
+        auth = ""
+        if isinstance(headers, dict):
+            auth = str(headers.get("Authorization") or "")
+        seen["url"] = url
+        seen["auth"] = auth
+        return 200, {"token": "issued"}
+
+    monkeypatch.setattr("security_console.integrations._http", fake_http)
+    stolen = _registry_bearer_token(
+        'Bearer realm="https://evil.example/token",service="registry"',
+        "robot",
+        "registry-secret",
+        "",
+        "https://registry.example",
+    )
+    downgraded = _registry_bearer_token(
+        'Bearer realm="http://registry.example/token",service="registry"',
+        "robot",
+        "registry-secret",
+        "",
+        "https://registry.example",
+    )
+    userinfo = _registry_bearer_token(
+        'Bearer realm="https://robot:secret@registry.example/token"',
+        "robot",
+        "registry-secret",
+        "",
+        "https://registry.example",
+    )
+    internal = _registry_bearer_token(
+        'Bearer realm="http://10.9.9.9/latest",service="registry"',
+        "robot",
+        "registry-secret",
+        "",
+        "http://10.1.2.3:5000",
+    )
+
+    assert stolen == ""
+    assert downgraded == ""
+    assert userinfo == ""
+    assert internal == ""
+    assert seen == {}
+
+    issued = _registry_bearer_token(
+        'Bearer realm="https://registry.example/jwt/auth",service="registry"',
+        "robot",
+        "registry-secret",
+        "",
+        "https://registry.example",
+    )
+
+    assert issued == "issued"
+    assert seen["url"].startswith("https://registry.example/jwt/auth?")
+    assert "registry-secret" not in seen["url"]
+    assert seen["auth"].startswith("Basic ")
+
+
+def test_bearer_realm_still_obeys_the_address_pin(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "security_console.integrations.clone_pins",
+        lambda _url: None,
+    )
+    called = {"http": False}
+
+    def fake_http(url: str, **kwargs: object) -> tuple[int, dict[str, str]]:
+        called["http"] = True
+        return 200, {"token": "nope"}
+
+    monkeypatch.setattr("security_console.integrations._http", fake_http)
+    token = _registry_bearer_token(
+        'Bearer realm="https://registry.example/jwt/auth"',
+        "robot",
+        "registry-secret",
+        "",
+        "https://registry.example",
+    )
+
+    assert token == ""
+    assert called["http"] is False

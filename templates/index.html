@@ -2854,7 +2854,7 @@
           <button type="button" data-guest-target="image" role="tab" aria-selected="false">Image</button>
         </div>
         <div class="public-row">
-          <input id="guest-input" type="url" dir="ltr" maxlength="500" required placeholder="https://gitlab.example.com/team/app.git">
+          <input id="guest-input" type="url" dir="ltr" maxlength="500" required placeholder="https://gitlab.example.com/team/app.git" aria-label="Repository or image URL">
           <button type="submit" id="guest-go">Scan</button>
         </div>
         <div class="public-tools" id="guest-tools">
@@ -2997,8 +2997,10 @@
     <aside>
       <nav>
         <button type="button" data-action="view" data-view="dashboard" class="active">Dashboard</button>
-        <button type="button" data-action="view" data-view="scans"><span class="nav-label">Scans</span> <span class="count" id="scan-count">0</span></button>
+        <button type="button" id="nav-scans" data-action="view" data-view="scans"><span class="nav-label">Scans</span> <span class="count" id="scan-count">0</span></button>
         <div class="nav-sub" id="history-wrap"></div>
+        <button type="button" id="nav-ci" data-action="ci-menu"><span class="nav-label">CI/CD</span> <span class="count" id="ci-count">0</span></button>
+        <div class="nav-sub" id="ci-wrap" hidden></div>
         <button type="button" data-action="view" data-view="knowledge">Knowledge</button>
         <button type="button" data-action="view" data-view="triage"><span class="nav-label">Triage</span> <span class="count" id="triage-count" hidden>0</span></button>
         <button type="button" data-action="view" data-view="settings"><span class="nav-label">Settings</span></button>
@@ -3122,7 +3124,7 @@
                     <button type="button" data-action="tool" data-tool="sonar">SonarQube <em id="n-sonar">0</em></button>
                     <button type="button" data-action="tool" data-tool="trivy">Trivy <em id="n-trivy">0</em></button>
                   </div>
-                  <input id="q" type="search" placeholder="Search rule, file, or message" dir="ltr">
+                  <input id="q" type="search" placeholder="Search rule, file, or message" dir="ltr" aria-label="Search findings">
                   <span class="shown" id="shown"></span>
                 </div>
                 <div class="filter-row" id="report-severity-filters" hidden></div>
@@ -3152,7 +3154,7 @@
           </div>
           <div class="k-layout">
             <div class="k-tree">
-              <input id="k-q" type="search" placeholder="Search lessons">
+              <input id="k-q" type="search" placeholder="Search lessons" aria-label="Search lessons">
               <div id="k-tree"></div>
             </div>
             <article class="k-lesson" id="k-lesson"></article>
@@ -3168,8 +3170,8 @@
           </div>
           <div id="user-error" class="login-error" hidden></div>
           <div class="filters">
-            <input id="user-q" type="search" placeholder="Search username or email">
-            <select id="user-role" class="field">
+            <input id="user-q" type="search" placeholder="Search username or email" aria-label="Search users">
+            <select id="user-role" class="field" aria-label="Filter by role">
               <option value="all">All roles</option>
               <option value="super_admin">Super admin</option><option value="admin">Admin</option>
               <option value="developer">Developer</option>
@@ -3359,7 +3361,7 @@
               <div class="target-mix-box">
                 <div class="target-chips" id="project-repo-chips"></div>
                 <div class="target-mix-row">
-                  <input id="project-repo-url" type="url" maxlength="500" dir="ltr" placeholder="https://gitlab.example.com/group/app.git" autocomplete="off">
+                  <input id="project-repo-url" type="url" maxlength="500" dir="ltr" placeholder="https://gitlab.example.com/group/app.git" autocomplete="off" aria-label="Repository URL">
                   <button type="button" class="ghost" id="project-repo-add">Add</button>
                 </div>
                 <details class="pick-drop" id="project-repo-pick-drop" hidden>
@@ -3374,7 +3376,7 @@
               <div class="target-mix-box">
                 <div class="target-chips" id="project-image-chips"></div>
                 <div class="target-mix-row">
-                  <input id="project-image-ref" type="text" maxlength="300" dir="ltr" placeholder="registry.example.com/app:1.2" autocomplete="off" spellcheck="false">
+                  <input id="project-image-ref" type="text" maxlength="300" dir="ltr" placeholder="registry.example.com/app:1.2" autocomplete="off" spellcheck="false" aria-label="Image reference">
                   <button type="button" class="ghost" id="project-image-add">Add</button>
                 </div>
                 <details class="pick-drop" id="project-image-pick-drop" hidden>
@@ -3441,7 +3443,7 @@
             <p class="hint">Attach first-class projects. Create them under Projects first.</p>
             <span class="field-label">Members</span>
             <div class="member-pick">
-              <input id="group-member-q" type="search" placeholder="Search name or username" autocomplete="off">
+              <input id="group-member-q" type="search" placeholder="Search name or username" autocomplete="off" aria-label="Search members">
               <div id="group-member-list" class="member-list" hidden></div>
             </div>
             <div id="group-member-chosen"></div>
@@ -3713,8 +3715,10 @@
       if (found) {
         state.scan = found;
         state.target = isImageScan(found) ? "image" : "repo";
+        state.lane = isCiScan(found) ? "ci" : "console";
+        if (state.lane === "ci") ciMenuOpen = true;
         showOnlyProject(projectKey(found));
-        kindOpen.add(state.target);
+        rememberKind(state.target);
       } else if (!state.scan || state.scan.id !== id) {
         state.scan = {id: id, status: "queued", tools: [], findings: [], tool_results: []};
       }
@@ -3741,6 +3745,7 @@
       seenId: null,
       pendingMsg: null,
       target: "repo",
+      lane: "console",
       pane: "report",
       overviewKey: "",
       securityHistory: null,
@@ -3770,6 +3775,7 @@
     };
     let scanStamp = null;
     let histStamp = null;
+    let ciStamp = null;
     let reportStamp = null;
     let invLoadSeq = 0;
     let currentUser = null;
@@ -3788,6 +3794,7 @@
     const kindOpen = new Set();
     const reportsOpen = new Set();
     let scansMenuOpen = true;
+    let ciMenuOpen = false;
     let settingsMenuOpen = false;
     const SETTINGS_VIEWS = ["users", "access", "projects", "groups", "connections", "ci-tokens", "schedules", "sonar-setup"];
     let ciTokens = [];
@@ -4299,6 +4306,10 @@
       renderImageList();
     }
 
+    function launchHidden(starter) {
+      return !starter || state.view !== "scans" || state.pane !== "scan" || state.lane === "ci";
+    }
+
     function syncLaunch() {
       const starter = currentUser && currentUser.role !== "viewer";
       const isAdmin = isElevated(currentUser);
@@ -4307,7 +4318,7 @@
       const selected = selectedScanTarget();
       if (selected) state.target = selected.kind === "image" ? "image" : "repo";
       const showingImage = state.target === "image";
-      document.querySelector(".launch-wrap").hidden = !starter || state.view !== "scans" || state.pane !== "scan";
+      document.querySelector(".launch-wrap").hidden = launchHidden(starter);
       const adhocWrap = document.querySelector("#adhoc-toggle-wrap");
       if (adhocWrap) {
         adhocWrap.hidden = !isAdmin;
@@ -4764,7 +4775,8 @@
     function isLatestProjectScan(item) {
       if (!item) return false;
       const key = projectKey(item);
-      const newest = state.scans.find((row) => projectKey(row) === key);
+      const lane = isCiScan(item) ? "ci" : "console";
+      const newest = scansForLane(lane).find((row) => projectKey(row) === key);
       return Boolean(newest && newest.id === item.id);
     }
 
@@ -4780,18 +4792,20 @@
       return count > 0 && (item.status === "done" || item.status === "failed");
     }
 
-    function reportScanRow(item) {
+    function reportScanRow(item, lane) {
+      const laneName = lane === "ci" ? "ci" : "console";
       const total = scanFindingCount(item);
       const on = (state.pane === "report" || state.pane === "investigate" || state.pane === "execution") && state.scan && state.scan.id === item.id ? " on" : "";
       const inv = canOpenInvestigate(item)
         ? '<button type="button" class="ghost" data-action="triage-open" data-scan="' + esc(item.id) + '">Investigate</button>'
         : "";
       return '<div class="rp-row">'
-        + '<button type="button" class="rp' + historyTone(item) + on + '" data-action="open" data-id="' + esc(item.id) + '" style="flex:1"><span class="name">' + esc(historyName(item, total)) + '</span><span class="sub">' + esc(scanWhen(item)) + "</span></button>"
+        + '<button type="button" class="rp' + historyTone(item) + on + '" data-action="open" data-id="' + esc(item.id) + '" data-lane="' + laneName + '" style="flex:1"><span class="name">' + esc(historyName(item, total)) + '</span><span class="sub">' + esc(scanWhen(item)) + "</span></button>"
         + inv + "</div>";
     }
 
-    function reportGroup(group) {
+    function reportGroup(group, lane) {
+      const laneName = lane === "ci" ? "ci" : "console";
       const open = histOpen.has(group.key);
       const latest = group.items[0];
       const total = (latest.findings || []).length || latest.finding_count || 0;
@@ -4800,51 +4814,90 @@
       const overviewOn = state.pane === "overview" && state.overviewKey === group.key ? " on" : "";
       const children = open
         ? '<div class="rp-children">'
-          + group.items.map(reportScanRow).join("")
-          + '<button type="button" class="rp overview' + overviewOn + '" data-action="overview" data-key="' + esc(group.key) + '"><span class="name">Overview</span><span class="sub">Chart of every scan</span></button>'
+          + group.items.map((item) => reportScanRow(item, laneName)).join("")
+          + '<button type="button" class="rp overview' + overviewOn + '" data-action="overview" data-key="' + esc(group.key) + '" data-lane="' + laneName + '"><span class="name">Overview</span><span class="sub">Chart of every scan</span></button>'
           + "</div>"
         : "";
-      return '<div class="rp-group"><button type="button" class="rp" data-action="hist-project" data-key="' + esc(group.key) + '" title="' + esc(group.name) + '"><span class="name">' + (open ? "▾ " : "▸ ") + esc(group.name) + '</span><span class="sub">' + esc(summary) + "</span></button>" + children + "</div>";
+      return '<div class="rp-group"><button type="button" class="rp" data-action="hist-project" data-key="' + esc(group.key) + '" data-lane="' + laneName + '" title="' + esc(group.name) + '"><span class="name">' + (open ? "▾ " : "▸ ") + esc(group.name) + '</span><span class="sub">' + esc(summary) + "</span></button>" + children + "</div>";
     }
 
-    function kindMarkup(kind, label) {
-      const open = kindOpen.has(kind);
-      const inScans = state.view === "scans";
-      const scanOn = inScans && state.pane === "scan" && state.target === kind ? " on" : "";
-      const reportsOn = inScans && (state.pane === "report" || state.pane === "overview" || state.pane === "investigate" || state.pane === "execution") && state.target === kind ? " on" : "";
+    function rememberKind(kind) {
+      kindOpen.add((state.lane === "ci" ? "ci:" : "") + kind);
+    }
+
+    function kindMarkup(kind, label, lane) {
+      const ci = lane === "ci";
+      const key = (ci ? "ci:" : "") + kind;
+      const open = kindOpen.has(key);
+      const inLane = state.view === "scans" && (ci ? state.lane === "ci" : state.lane !== "ci");
+      const scanOn = !ci && inLane && state.pane === "scan" && state.target === kind ? " on" : "";
+      const reportsOn = inLane && (state.pane === "report" || state.pane === "overview" || state.pane === "investigate" || state.pane === "execution") && state.target === kind ? " on" : "";
+      const laneName = ci ? "ci" : "console";
+      const scanButton = ci
+        ? ""
+        : '<button type="button" class="mode' + scanOn + '" data-action="mode-scan" data-kind="' + kind + '" data-lane="console">New scan</button>';
       const body = open
         ? '<div class="kind-body">'
-          + '<button type="button" class="mode' + scanOn + '" data-action="mode-scan" data-kind="' + kind + '">New scan</button>'
-          + '<button type="button" class="mode' + reportsOn + '" data-action="mode-reports" data-kind="' + kind + '">Reports</button>'
+          + scanButton
+          + '<button type="button" class="mode' + reportsOn + '" data-action="mode-reports" data-kind="' + kind + '" data-lane="' + laneName + '">Reports</button>'
           + "</div>"
         : "";
       return '<div class="nav-branch">'
         + '<button type="button" class="kind' + (open ? " open" : "") + '" data-action="hist-kind" data-kind="'
-        + kind + '"><span class="nav-label"><span aria-hidden="true">'
+        + kind + '" data-lane="' + laneName + '"><span class="nav-label"><span aria-hidden="true">'
         + (open ? "▾" : "▸") + "</span> " + label + "</span></button>"
         + body
         + "</div>";
     }
 
-    function renderHistory() {
+    function renderCiNav() {
+      const box = document.querySelector("#ci-wrap");
+      if (!box) return;
+      box.hidden = !ciMenuOpen;
+      const rows = scansForLane("ci");
       const stamp = [
-        state.scans.map((item) => item.id + item.status + (item.findings || []).length).join(),
+        rows.map((item) => item.id + item.status + (item.findings || []).length).join(),
         [...kindOpen].join(),
         state.view,
         state.pane,
         state.target,
+        state.lane,
+        state.overviewKey,
+        ciMenuOpen ? "1" : "0"
+      ].join("|");
+      if (stamp === ciStamp && box.childElementCount) return;
+      ciStamp = stamp;
+      box.innerHTML = kindMarkup("image", "Image", "ci") + kindMarkup("repo", "Repository", "ci");
+    }
+
+    function renderHistory() {
+      const consoleRows = scansForLane("console");
+      const ciCount = document.querySelector("#ci-count");
+      if (ciCount) ciCount.textContent = String(scansForLane("ci").length);
+      const scansBtn = document.querySelector("#nav-scans");
+      const ciBtn = document.querySelector("#nav-ci");
+      if (scansBtn) scansBtn.classList.toggle("active", state.view === "scans" && state.lane !== "ci");
+      if (ciBtn) ciBtn.classList.toggle("active", state.view === "scans" && state.lane === "ci");
+      const stamp = [
+        consoleRows.map((item) => item.id + item.status + (item.findings || []).length).join(),
+        [...kindOpen].join(),
+        state.view,
+        state.pane,
+        state.target,
+        state.lane,
         state.overviewKey,
         scansMenuOpen ? "1" : "0"
       ].join("|");
       const box = document.querySelector("#history-wrap");
-      document.querySelector("#scan-count").textContent = String(state.scans.length);
+      document.querySelector("#scan-count").textContent = String(consoleRows.length);
       box.hidden = !scansMenuOpen;
+      renderCiNav();
       if (stamp === histStamp && box.childElementCount) {
         box.querySelectorAll(".hist").forEach((el) => el.classList.toggle("on", el.dataset.id === (state.scan && state.scan.id)));
         return;
       }
       histStamp = stamp;
-      box.innerHTML = kindMarkup("image", "Image") + kindMarkup("repo", "Repository");
+      box.innerHTML = kindMarkup("image", "Image", "console") + kindMarkup("repo", "Repository", "console");
     }
 
     function showOnlyProject(key) {
@@ -4883,7 +4936,8 @@
       if (viewScans) viewScans.classList.toggle("reports-split", show);
       if (!show) return;
       const wantImage = state.target === "image";
-      let groups = collectGroups().filter((group) => group.image === wantImage);
+      const lane = state.lane === "ci" ? "ci" : "console";
+      let groups = collectGroups(lane).filter((group) => group.image === wantImage);
       // From Triage, keep the left list focused on that project only.
       if (state.pane === "investigate" && state.invFromTriage && state.scan) {
         const focusKey = projectKey(state.scan);
@@ -4891,6 +4945,7 @@
       }
       const stamp = [
         wantImage ? "image" : "repo",
+        lane,
         state.pane,
         state.overviewKey,
         state.scan && state.scan.id,
@@ -4901,7 +4956,8 @@
       const box = document.querySelector("#report-tree");
       if (stamp === reportStamp && box.childElementCount) return;
       reportStamp = stamp;
-      box.innerHTML = groups.length ? groups.map(reportGroup).join("") : '<p class="hist-empty">No reports yet</p>';
+      const emptyReports = lane === "ci" ? "No pipeline reports yet" : "No reports yet";
+      box.innerHTML = groups.length ? groups.map((group) => reportGroup(group, lane)).join("") : '<p class="hist-empty">' + emptyReports + "</p>";
     }
 
     function showPanes() {
@@ -4909,7 +4965,7 @@
       const executing = state.pane === "execution" && state.scan;
       const investigating = state.pane === "investigate";
       const starter = currentUser && currentUser.role !== "viewer";
-      document.querySelector(".launch-wrap").hidden = !starter || state.view !== "scans" || state.pane !== "scan";
+      document.querySelector(".launch-wrap").hidden = launchHidden(starter);
       document.querySelector("#scan-panel").hidden = !report;
       document.querySelector("#overview").hidden = state.pane !== "overview";
       const execPanel = document.querySelector("#execution-panel");
@@ -4933,10 +4989,13 @@
       empty.hidden = state.pane === "overview" || Boolean(report) || Boolean(executing);
       if (!empty.hidden) {
         const imageMode = state.target === "image";
-        const title = state.pane === "scan" ? (imageMode ? "Trivy image scan" : "Repository scan") : "No scan selected";
+        const ciLane = state.lane === "ci";
+        const title = state.pane === "scan"
+          ? (imageMode ? "Trivy image scan" : "Repository scan")
+          : (ciLane ? "No pipeline report selected" : "No scan selected");
         const text = state.pane === "scan"
           ? (imageMode ? "Choose an image above. Only Trivy runs." : "Enter a repository URL above. Semgrep, Checkov, and SonarQube are available.")
-          : "Open Reports and choose a scan or Overview.";
+          : (ciLane ? "Open CI/CD and choose a pipeline report." : "Open Reports and choose a scan or Overview.");
         document.querySelector("#empty-title").textContent = title;
         document.querySelector("#empty-text").textContent = text;
       }
@@ -4958,7 +5017,7 @@
 
     function renderOverview() {
       const box = document.querySelector("#overview");
-      const groups = collectGroups();
+      const groups = collectGroups(state.lane === "ci" ? "ci" : "console");
       const group = groups.find((item) => item.key === state.overviewKey);
       if (!group) {
         box.innerHTML = '<div class="empty"><strong>No project selected</strong>Open Reports and choose Overview.</div>';
@@ -5224,7 +5283,10 @@
       state.invFocusFinding = (opts && opts.focusFinding) || "";
       state.invFromTriage = Boolean(opts && opts.fromTriage);
       state.target = isImageScan(state.scan) ? "image" : "repo";
-      kindOpen.add(state.target);
+      state.lane = isCiScan(state.scan) ? "ci" : "console";
+      if (state.lane === "ci") ciMenuOpen = true;
+      else scansMenuOpen = true;
+      rememberKind(state.target);
       if (found) showOnlyProject(projectKey(found));
       else if (opts && opts.projectKey) showOnlyProject(opts.projectKey);
       state.view = "scans";
@@ -5299,7 +5361,7 @@
             state.scan.project_slug = body.project_key;
           }
           state.target = isImageScan(state.scan) ? "image" : "repo";
-          kindOpen.add(state.target);
+          rememberKind(state.target);
           showOnlyProject(projectKey(state.scan));
         }
         reportStamp = null;
@@ -6394,10 +6456,22 @@
         + ' · <button type="button" class="ghost" data-action="view" data-view="triage">Open inbox</button>';
     }
 
-    function collectGroups() {
+    function isCiScan(item) {
+      if (!item) return false;
+      if (String(item.owner || "").trim().toLowerCase() === "ci") return true;
+      const meta = item.ci_meta;
+      return Boolean(meta && typeof meta === "object" && !Array.isArray(meta) && Object.keys(meta).length);
+    }
+
+    function scansForLane(lane) {
+      const wantCi = lane === "ci";
+      return state.scans.filter((item) => isCiScan(item) === wantCi);
+    }
+
+    function collectGroups(lane) {
       const groups = [];
       const index = new Map();
-      state.scans.forEach((item) => {
+      scansForLane(lane === "ci" ? "ci" : "console").forEach((item) => {
         const key = projectKey(item);
         if (!index.has(key)) {
           const name = item.project_name || scanTitle(item);
@@ -6476,7 +6550,7 @@
     function dashProjects() {
       const mine = state.dashScope !== "all";
       const who = currentUser && currentUser.username;
-      return collectGroups().map((group) => {
+      return collectGroups("console").map((group) => {
         const items = group.items.slice().sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
         const scoped = mine ? items.filter((item) => item.owner === who) : items;
         if (!scoped.length) return null;
@@ -6608,7 +6682,8 @@
       }).join("");
       queue.className = "dash-panel";
       queue.innerHTML = '<h2>Needs a look</h2><table class="dash-table"><thead><tr><th>Project</th><th>Latest scan</th><th>Code</th><th>SonarQube</th><th>Gate</th><th>Since previous</th></tr></thead><tbody>' + body + "</tbody></table>";
-      const scoped = (mine ? state.scans.filter((item) => item.owner === (currentUser && currentUser.username)) : state.scans.slice())
+      const pool = scansForLane("console");
+      const scoped = (mine ? pool.filter((item) => item.owner === (currentUser && currentUser.username)) : pool.slice())
         .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")))
         .slice(0, 8);
       recent.className = "dash-panel";
@@ -7119,7 +7194,7 @@
       const action = el.dataset.action;
       if (action === "view") {
         const next = el.dataset.view;
-        if (next === "scans" && state.view === "scans") {
+        if (next === "scans" && state.view === "scans" && state.lane !== "ci") {
           scansMenuOpen = !scansMenuOpen;
           histStamp = null;
           renderHistory();
@@ -7131,7 +7206,20 @@
           }
           paintSettings();
         } else {
-          if (next === "scans") scansMenuOpen = true;
+          if (next === "scans") {
+            scansMenuOpen = true;
+            if (state.lane === "ci") {
+              state.lane = "console";
+              if (state.scan && isCiScan(state.scan)) {
+                state.scan = null;
+                if (state.pane !== "scan") state.pane = "report";
+                state.overviewKey = "";
+                if (urlScanId()) history.replaceState(null, "", "/");
+              }
+              reportStamp = null;
+              scanStamp = null;
+            }
+          }
           if (SETTINGS_VIEWS.includes(next)) settingsMenuOpen = true;
           if (next === "triage") {
             state.invFromTriage = false;
@@ -7144,6 +7232,47 @@
             histStamp = null;
             renderHistory();
           }
+        }
+      }
+      if (action === "ci-menu") {
+        if (state.view === "scans" && state.lane === "ci") {
+          ciMenuOpen = !ciMenuOpen;
+          ciStamp = null;
+          renderHistory();
+        } else {
+          ciMenuOpen = true;
+          state.lane = "ci";
+          if (state.pane === "scan") state.pane = "report";
+          const onCi = state.scan && isCiScan(state.scan);
+          if (!onCi) {
+            const groups = collectGroups("ci");
+            const firstGroup = groups.find((group) => !group.image) || groups[0];
+            const first = firstGroup && firstGroup.items[0];
+            if (first) {
+              state.scan = first;
+              state.target = firstGroup.image ? "image" : "repo";
+              state.pane = "report";
+              state.overviewKey = "";
+              showOnlyProject(firstGroup.key);
+              rememberKind(state.target);
+              const path = executionPath(first.id);
+              if (path && location.pathname !== path) {
+                history.replaceState({scanId: first.id, pane: "report"}, "", path);
+              }
+            } else {
+              state.scan = null;
+              state.pane = "report";
+              state.target = "repo";
+              state.overviewKey = "";
+              if (urlScanId()) history.replaceState(null, "", "/");
+            }
+          }
+          scanStamp = null;
+          reportStamp = null;
+          histStamp = null;
+          ciStamp = null;
+          setView("scans");
+          syncScan();
         }
       }
       if (action === "member-add") {
@@ -7227,17 +7356,23 @@
       }
       if (action === "hist-kind") {
         const kind = el.dataset.kind;
-        if (kindOpen.has(kind)) kindOpen.delete(kind);
-        else kindOpen.add(kind);
+        const key = (el.dataset.lane === "ci" ? "ci:" : "") + kind;
+        if (kindOpen.has(key)) kindOpen.delete(key);
+        else kindOpen.add(key);
         histStamp = null;
+        ciStamp = null;
         renderHistory();
       }
       if (action === "hist-project") {
         const key = el.dataset.key;
+        const lane = el.dataset.lane === "ci" ? "ci" : "console";
+        state.lane = lane;
+        if (lane === "ci") ciMenuOpen = true;
+        else scansMenuOpen = true;
         const opening = !histOpen.has(key);
         if (opening) {
           showOnlyProject(key);
-          const group = collectGroups().find((item) => item.key === key);
+          const group = collectGroups(lane).find((item) => item.key === key);
           if (group && group.items[0]) {
             state.pane = "report";
             state.overviewKey = "";
@@ -7262,6 +7397,7 @@
       }
       if (action === "mode-scan") {
         const kind = el.dataset.kind;
+        state.lane = "console";
         if (state.target === "repo") {
           document.querySelectorAll("input[name=tool]").forEach((input) => {
             repoChecks[input.value] = input.checked;
@@ -7271,7 +7407,7 @@
         state.target = kind;
         state.overviewKey = "";
         scansMenuOpen = true;
-        kindOpen.add(kind);
+        rememberKind(kind);
         setView("scans");
         scanStamp = null;
         histStamp = null;
@@ -7280,18 +7416,28 @@
       }
       if (action === "mode-reports") {
         const kind = el.dataset.kind;
+        const lane = el.dataset.lane === "ci" ? "ci" : "console";
         const wantImage = kind === "image";
-        scansMenuOpen = true;
-        kindOpen.add(kind);
+        state.lane = lane;
+        if (lane === "ci") ciMenuOpen = true;
+        else scansMenuOpen = true;
+        rememberKind(kind);
         state.pane = "report";
         state.target = kind;
         state.overviewKey = "";
-        const groups = collectGroups().filter((group) => group.image === wantImage);
+        const groups = collectGroups(lane).filter((group) => group.image === wantImage);
         const first = groups[0] && groups[0].items[0];
         if (first) {
           state.scan = first;
           showOnlyProject(groups[0].key);
-        } else if (!state.scan || isImageScan(state.scan) !== wantImage) state.scan = null;
+          const path = executionPath(first.id);
+          if (path && location.pathname !== path) {
+            history.replaceState({scanId: first.id, pane: "report"}, "", path);
+          }
+        } else if (!state.scan || isCiScan(state.scan) !== (lane === "ci") || isImageScan(state.scan) !== wantImage) {
+          state.scan = null;
+          if (urlScanId()) history.replaceState(null, "", "/");
+        }
         scanStamp = null;
         reportStamp = null;
         setView("scans");
@@ -7448,14 +7594,18 @@
         return;
       }
       if (action === "overview") {
+        const lane = el.dataset.lane === "ci" ? "ci" : (state.lane === "ci" ? "ci" : "console");
+        state.lane = lane;
+        if (lane === "ci") ciMenuOpen = true;
+        else scansMenuOpen = true;
         state.pane = "overview";
         state.overviewKey = el.dataset.key;
         state.securityHistory = null;
         showOnlyProject(el.dataset.key);
-        const group = collectGroups().find((item) => item.key === el.dataset.key);
+        const group = collectGroups(lane).find((item) => item.key === el.dataset.key);
         const image = group ? group.image : el.dataset.key.indexOf("image:") === 0;
         state.target = image ? "image" : "repo";
-        kindOpen.add(state.target);
+        rememberKind(state.target);
         scansMenuOpen = true;
         setView("scans");
         scanStamp = null;
@@ -7517,9 +7667,12 @@
         state.overviewKey = "";
         state.scan = state.scans.find((item) => item.id === el.dataset.id) || state.scan;
         if (state.scan) {
+          state.lane = isCiScan(state.scan) ? "ci" : "console";
+          if (state.lane === "ci") ciMenuOpen = true;
+          else scansMenuOpen = true;
           state.target = isImageScan(state.scan) ? "image" : "repo";
           showOnlyProject(projectKey(state.scan));
-          kindOpen.add(state.target);
+          rememberKind(state.target);
           goExecution(state.scan.id);
         } else {
           state.pane = "report";
@@ -8332,8 +8485,9 @@
       state.pendingMsg = body.reused ? null : body.id;
       state.overviewKey = "";
       state.scan = body;
+      state.lane = "console";
       scansMenuOpen = true;
-      kindOpen.add(imageMode ? "image" : "repo");
+      rememberKind(imageMode ? "image" : "repo");
       reportsOpen.add(imageMode ? "image" : "repo");
       showOnlyProject(projectKey(body));
       state.scans = [body, ...state.scans.filter((item) => item.id !== body.id)];
@@ -9047,7 +9201,7 @@
     function groupReport(group) {
       const rows = (group.projects || []).map((project) => {
         const key = project.slug || project.key || "";
-        const items = state.scans.filter((item) => projectKey(item) === key)
+        const items = scansForLane("console").filter((item) => projectKey(item) === key)
           .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
         const latest = items[0];
         const label = project.name || project.slug || project.target || key;
@@ -9259,11 +9413,20 @@
           if (fresh) {
             state.scan = fresh;
             state.target = isImageScan(fresh) ? "image" : "repo";
+            const nextLane = isCiScan(fresh) ? "ci" : "console";
+            if (nextLane !== state.lane) {
+              state.lane = nextLane;
+              if (nextLane === "ci") ciMenuOpen = true;
+              else scansMenuOpen = true;
+            }
           }
-        } else if (!state.scan && state.scans[0]) {
-          state.scan = state.scans[0];
-          state.target = isImageScan(state.scan) ? "image" : "repo";
-          showOnlyProject(projectKey(state.scan));
+        } else if (!state.scan) {
+          const pool = scansForLane(state.lane === "ci" ? "ci" : "console");
+          if (pool[0]) {
+            state.scan = pool[0];
+            state.target = isImageScan(state.scan) ? "image" : "repo";
+            showOnlyProject(projectKey(state.scan));
+          }
         } else {
           const fresh = state.scans.find((item) => state.scan && item.id === state.scan.id);
           if (fresh) state.scan = fresh;
@@ -10052,6 +10215,9 @@
       } else if (scan.status === "running") {
         body = guestToolStatus(scan) + '<div class="empty"><strong>Running ' + esc(scan.phase || "scan") + "</strong>The report fills in when the scan is done.</div>";
       } else if (scan.status === "failed" || scan.status === "done") {
+        // #region agent log
+        fetch('http://127.0.0.1:7667/ingest/85be6dba-ebad-458a-a516-e76dc6ca519e',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'4a0a8b'},body:JSON.stringify({sessionId:'4a0a8b',hypothesisId:'H2',location:'index.html:guestReportHtml',message:'guest terminal render',data:{id:scan.id||'',status:scan.status||'',failureReason:scan.failure_reason||'',phase:scan.phase||'',looksReleases:/\/releases\//i.test(String(scan.repo||'')),errorPrefix:String(scan.error||'').slice(0,160),findingCount:scan.finding_count||0},timestamp:Date.now()})}).catch(()=>{});
+        // #endregion
         const tally = scan.severity || counts(scan.findings || [], (row) => row.severity);
         const tiles = SEV.map((item) => "<div><b>" + (tally[item[0]] || 0) + "</b><span>" + item[2] + "</span></div>").join("");
         const rows = guestFindingRows(scan.findings || []);
@@ -10171,13 +10337,20 @@
       button.disabled = true;
       guestMessage("Starting the scan...");
       try {
+        const payload = guestBody(force);
+        // #region agent log
+        fetch('http://127.0.0.1:7667/ingest/85be6dba-ebad-458a-a516-e76dc6ca519e',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'4a0a8b'},body:JSON.stringify({sessionId:'4a0a8b',hypothesisId:'H1',location:'index.html:startGuestScan',message:'guest submit',data:{target:payload.target,repoPath:String(payload.repo||'').replace(/^https?:\/\/[^/]+/i,''),looksReleases:/\/releases\//i.test(String(payload.repo||'')),tools:payload.tools||[],force:Boolean(force)},timestamp:Date.now()})}).catch(()=>{});
+        // #endregion
         const response = await fetch("/api/guest/scans", {
           method: "POST",
           headers: {"Content-Type": "application/json", "Accept": "application/json"},
           credentials: "same-origin",
-          body: JSON.stringify(guestBody(force))
+          body: JSON.stringify(payload)
         });
         const body = await response.json().catch(() => ({}));
+        // #region agent log
+        fetch('http://127.0.0.1:7667/ingest/85be6dba-ebad-458a-a516-e76dc6ca519e',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'4a0a8b'},body:JSON.stringify({sessionId:'4a0a8b',hypothesisId:'H3',location:'index.html:startGuestScan:response',message:'guest create response',data:{http:response.status,ok:response.ok,status:body.status||'',reused:Boolean(body.reused),queue:body.queue_position||null,errorPrefix:String(body.error||'').slice(0,160),id:body.id||''},timestamp:Date.now()})}).catch(()=>{});
+        // #endregion
         if (!response.ok) {
           guestMessage(body.error || "Could not start the scan.", true);
           return;

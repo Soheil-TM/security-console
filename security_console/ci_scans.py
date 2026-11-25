@@ -15,6 +15,7 @@ from flask import Flask, Response, g, jsonify, request
 
 from security_console import db
 from security_console.access import (
+    REUSE_HOURS,
     expand_sonar_findings,
     find_reusable_scan,
     present_scan,
@@ -424,7 +425,7 @@ def _create() -> Reply:
     project = parsed["project"]
     user = _ci_user()
     with _lock:
-        items = list(_scans.values())
+        items = db.list_ci_reuse_candidates(int(project["id"]), 0 if parsed["force"] else REUSE_HOURS)
         reusable = find_reusable_scan(
             user,
             items,
@@ -444,7 +445,7 @@ def _create() -> Reply:
             shown["reused"] = True
             shown["reuse_reason"] = reason
             return jsonify(shown), 200
-        queued_count = sum(1 for row in items if row.get("status") == "queued")
+        queued_count = db.count_queued_scans()
         if queued_count >= QUEUE_CAP:
             return jsonify(
                 {
@@ -508,11 +509,10 @@ def _get(scan_id: str) -> Reply:
     text = str(scan_id or "").strip().lower()
     if not text or len(text) > 64:
         return jsonify({"error": "Not found"}), 404
-    with _lock:
-        item = _scans.get(text)
-        if item is None:
-            return jsonify({"error": "Not found"}), 404
-        item = attach_queue_position(item, list(_scans.values()))
+    # A separate dispatcher can finish a scan cached as queued by this process.
+    item = db.get_scan_row(text)
+    if item is None:
+        return jsonify({"error": "Not found"}), 404
     shown = _public_scan(_ci_user(), item)
     if shown is None:
         return jsonify({"error": "Not found"}), 404

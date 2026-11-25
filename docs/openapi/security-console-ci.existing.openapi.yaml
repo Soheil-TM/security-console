@@ -1,0 +1,650 @@
+openapi: 3.0.3
+info:
+  title: Security Console CI surface (documentation snapshot)
+  version: "0.0.0-snapshot"
+  description: |
+    Hand-written snapshot of routes that exist in this repository as of 2026-11-16.
+    The application does not serve this file. There is no /openapi.json and no Swagger UI.
+
+    This document is not a proposal. Paths that the portal still needs
+    (webhooks, raw report download, cancel, pagination, status_url) are omitted
+    on purpose. See docs/portal-security-api-handoff.md section
+    "نیازمند توسعه (Proposed)".
+
+    Servers below are placeholders. The deployed base URL is not in the repository.
+servers:
+  - url: "{consoleUrl}"
+    variables:
+      consoleUrl:
+        default: https://console.example
+        description: Replace with the operator-provided CONSOLE_URL. Unknown in git.
+tags:
+  - name: health
+  - name: ci-scans
+  - name: ci-tokens
+  - name: push-gate
+paths:
+  /health:
+    get:
+      tags: [health]
+      summary: Liveness probe. Does not check Postgres.
+      security: []
+      responses:
+        "200":
+          description: Process is up.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok:
+                    type: boolean
+                    enum: [true]
+  /api/ci/scans:
+    post:
+      tags: [ci-scans]
+      summary: Enqueue a scan. Fresh work returns 202 with the full scan object.
+      description: |
+        Implemented in security_console/ci_scans.py.
+        There is no status_url field and no Location header.
+        Unknown JSON fields are ignored.
+        GitLab mode is selected when gitlab_project_id or gitlab_base_url is present.
+        That mode never clones a client-supplied repository URL.
+        Slug mode requires an existing console project.
+      security:
+        - ciBearer: []
+        - ciHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: "#/components/schemas/GitLabScanRequest"
+                - $ref: "#/components/schemas/SlugScanRequest"
+            examples:
+              gitlabSource:
+                value:
+                  gitlab_base_url: https://gitlab.example
+                  gitlab_project_id: 42
+                  requested_sha: 0123456789abcdef0123456789abcdef01234567
+                  ref: main
+                  pipeline_id: "1001"
+                  pipeline_url: https://gitlab.example/group/app/-/pipelines/1001
+                  trigger: push
+                  tools: [semgrep, checkov, sonar, trivy]
+                  force: true
+              slugImage:
+                value:
+                  project: my-app
+                  target: image
+                  image: registry.example/group/app@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+                  tools: [trivy]
+                  force: true
+      responses:
+        "202":
+          description: New scan queued. Body is the scan resource, not a small acknowledgement.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CiScan"
+        "200":
+          description: An existing queued, running, or recent done scan was reused.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CiScan"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          description: GitLab project is not allowlisted or could not be verified. Body error is opaque.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "404":
+          description: Slug mode project was not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "429":
+          description: In-process rate limit or queue cap (20 waiting). No Retry-After header.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/ci/scans/{scan_id}:
+    get:
+      tags: [ci-scans]
+      summary: Poll one scan, including summary, findings, and policy.
+      description: |
+        There is no separate summary, findings page, or raw-report route.
+        Any valid CI token can read any scan id. Token-to-scan binding is not implemented.
+      security:
+        - ciBearer: []
+        - ciHeader: []
+      parameters:
+        - name: scan_id
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[a-f0-9]{12}$"
+      responses:
+        "200":
+          description: Scan resource.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CiScan"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/ci/tokens:
+    get:
+      tags: [ci-tokens]
+      summary: List CI token metadata. Browser session, not the CI token.
+      security:
+        - browserSession: []
+      responses:
+        "200":
+          description: Tokens without secrets.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CiTokenPublic"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+    post:
+      tags: [ci-tokens]
+      summary: Create a CI token. Plaintext is returned once.
+      description: |
+        Requires an admin or super_admin session and X-CSRF-Token.
+        Default expiry is 90 days. never=true stores no expiry.
+        gitlab_path_prefix is not accepted by this handler.
+      security:
+        - browserSession: []
+      parameters:
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  maxLength: 80
+                never:
+                  type: boolean
+                expires_at:
+                  type: string
+                  format: date-time
+      responses:
+        "201":
+          description: Public metadata plus token once.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/CiTokenPublic"
+                  - type: object
+                    required: [token]
+                    properties:
+                      token:
+                        type: string
+                        description: Placeholder shape csc_<8 hex>_<secret>. Do not log the live value.
+                        example: csc_0123abcd_<secret>
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+  /api/ci/tokens/{token_id}/revoke:
+    post:
+      tags: [ci-tokens]
+      summary: Revoke a CI token immediately. No automatic renewal exists.
+      security:
+        - browserSession: []
+      parameters:
+        - $ref: "#/components/parameters/TokenId"
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Revoked token metadata.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CiTokenPublic"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/ci/tokens/{token_id}:
+    delete:
+      tags: [ci-tokens]
+      summary: Delete a token only after it has been revoked.
+      security:
+        - browserSession: []
+      parameters:
+        - $ref: "#/components/parameters/TokenId"
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Deleted.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  id:
+                    type: integer
+                  prefix:
+                    type: string
+        "400":
+          description: Token is still active.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/security/gate:
+    get:
+      tags: [push-gate]
+      summary: Consume a manual risk acceptance for one commit.
+      description: |
+        Separate from CI scan policy. Uses GATE_TOKEN (Bearer or X-Gate-Token) or a browser session.
+        The CI scan token is not accepted here.
+        approved_for_push true is returned once, then the acceptance is consumed.
+        This is a blocking publish check, not the scan execution status.
+      security:
+        - gateBearer: []
+        - gateHeader: []
+      parameters:
+        - name: project
+          in: query
+          required: true
+          description: Console project slug, not the GitLab numeric id.
+          schema:
+            type: string
+        - name: commit
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: "^[0-9a-f]{40}$"
+      responses:
+        "200":
+          description: Gate decision. Schema includes approved_for_push.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  approved_for_push:
+                    type: boolean
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+components:
+  securitySchemes:
+    ciBearer:
+      type: http
+      scheme: bearer
+      description: CI_SCAN_TOKEN. Database token prefix csc_, or the file fallback while CI_SCAN_FILE_TOKEN is not 0.
+    ciHeader:
+      type: apiKey
+      in: header
+      name: X-CI-Scan-Token
+    browserSession:
+      type: apiKey
+      in: cookie
+      name: access_token
+      description: HttpOnly JWT cookie from POST /api/auth/login. Not valid on /api/ci/scans.
+    gateBearer:
+      type: http
+      scheme: bearer
+      description: GATE_TOKEN from secrets/gate_token.txt. Not valid on /api/ci/scans.
+    gateHeader:
+      type: apiKey
+      in: header
+      name: X-Gate-Token
+  parameters:
+    TokenId:
+      name: token_id
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+  responses:
+    Error:
+      description: Error string. No stack trace.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorBody"
+  schemas:
+    ErrorBody:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+    GitLabScanRequest:
+      type: object
+      required: [gitlab_base_url, gitlab_project_id, requested_sha]
+      properties:
+        gitlab_base_url:
+          type: string
+        gitlab_project_id:
+          type: integer
+          minimum: 1
+          description: Numeric GitLab project id, not the console project id.
+        requested_sha:
+          type: string
+          pattern: "^[0-9a-f]{40}$"
+        ref:
+          type: string
+          maxLength: 200
+        pipeline_id:
+          type: string
+          maxLength: 64
+        pipeline_url:
+          type: string
+          maxLength: 500
+        trigger:
+          type: string
+          maxLength: 64
+        tools:
+          type: array
+          items:
+            type: string
+            enum: [semgrep, checkov, sonar, trivy]
+        force:
+          type: boolean
+          description: Skips reuse of a finished scan. Does not skip reuse of a queued or running scan.
+    SlugScanRequest:
+      type: object
+      required: [project]
+      properties:
+        project:
+          type: string
+          description: Console slug.
+        target:
+          type: string
+          enum: [repo, image]
+          default: repo
+        repo:
+          type: string
+        image:
+          type: string
+          description: Must match a saved project target exactly. Digest form is accepted but not resolved.
+        requested_sha:
+          type: string
+        tools:
+          type: array
+          items:
+            type: string
+            enum: [semgrep, checkov, sonar, trivy]
+        ref:
+          type: string
+        pipeline_id:
+          type: string
+        pipeline_url:
+          type: string
+        trigger:
+          type: string
+        force:
+          type: boolean
+    CiScan:
+      type: object
+      required: [id, status, policy]
+      properties:
+        id:
+          type: string
+          description: 12 hex characters. This is the run id. The name run_id is not used.
+        target:
+          type: string
+          enum: [repo, image]
+        repo:
+          type: string
+        image:
+          type: string
+        owner:
+          type: string
+        tools:
+          type: array
+          items:
+            type: string
+        status:
+          type: string
+          enum: [queued, running, done, failed]
+        phase:
+          type: string
+        error:
+          type: string
+        requested_sha:
+          type: string
+        commit_sha:
+          type: string
+        failure_reason:
+          type: string
+          description: Empty, clone_failed, sha_mismatch, tool_failed, or deadline.
+        created_at:
+          type: string
+        started_at:
+          type: string
+        finished_at:
+          type: string
+        finding_count:
+          type: integer
+        severity:
+          $ref: "#/components/schemas/SeverityCounts"
+        findings:
+          type: array
+          items:
+            $ref: "#/components/schemas/Finding"
+        tool_results:
+          type: array
+          items:
+            $ref: "#/components/schemas/ToolResult"
+        sonar:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/SonarSummary"
+        project_id:
+          type: integer
+          description: Console bigint, not the GitLab project id.
+        project_slug:
+          type: string
+        project_name:
+          type: string
+        project_ref:
+          type: string
+        class_overrides_available:
+          type: boolean
+        queue_position:
+          type: integer
+        ci_meta:
+          type: object
+          additionalProperties: false
+          properties:
+            ref:
+              type: string
+            pipeline_id:
+              type: string
+            pipeline_url:
+              type: string
+            trigger:
+              type: string
+            gitlab_project_id:
+              type: integer
+            gitlab_base_url:
+              type: string
+            gitlab_path:
+              type: string
+        gitlab:
+          type: object
+          properties:
+            base_url:
+              type: string
+            project_id:
+              type: integer
+              description: GitLab numeric project id.
+            path:
+              type: string
+        policy:
+          $ref: "#/components/schemas/CiPolicy"
+        reused:
+          type: boolean
+        reuse_reason:
+          type: string
+          enum: [queued, running, recent]
+    CiPolicy:
+      type: object
+      required: [pending, passed, reasons]
+      properties:
+        pending:
+          type: boolean
+        passed:
+          nullable: true
+          type: boolean
+          description: |
+            Null while queued or running.
+            False when the scan failed, a tool failed, a critical or high finding exists,
+            or the Sonar quality gate is ERROR.
+            This is not a report-only flag.
+        reasons:
+          type: array
+          items:
+            type: string
+    SeverityCounts:
+      type: object
+      properties:
+        critical: {type: integer}
+        high: {type: integer}
+        medium: {type: integer}
+        low: {type: integer}
+        info: {type: integer}
+    Finding:
+      type: object
+      properties:
+        tool:
+          type: string
+          enum: [semgrep, checkov, trivy, sonar]
+        severity:
+          type: string
+        check:
+          type: string
+          description: Rule id or CVE. Not a scanner name.
+        path:
+          type: string
+        line:
+          nullable: true
+        message:
+          type: string
+        trivy_kind:
+          type: string
+          enum: [vulnerability, misconfiguration, secret]
+        check_type:
+          type: string
+        framework:
+          type: string
+        sonar_type:
+          type: string
+        security_review:
+          type: boolean
+        finding_class:
+          type: string
+          enum: [security, quality, operational]
+        classification_source:
+          type: string
+        classifier_version:
+          type: integer
+    ToolResult:
+      type: object
+      properties:
+        tool:
+          type: string
+        status:
+          type: string
+          enum: [ok, failed]
+        error:
+          type: string
+        label:
+          type: string
+        coverage:
+          type: string
+          enum: [with_findings, no_findings, no_targets]
+        summary:
+          type: object
+          additionalProperties: true
+    SonarSummary:
+      type: object
+      description: Quality measures. Do not treat code smells as vulnerabilities solely because they appear in findings.
+      properties:
+        project_key:
+          type: string
+        quality_gate:
+          type: string
+        url:
+          type: string
+        bugs:
+          nullable: true
+        vulnerabilities:
+          nullable: true
+        code_smells:
+          nullable: true
+        security_hotspots:
+          nullable: true
+        error:
+          type: string
+    CiTokenPublic:
+      type: object
+      properties:
+        id: {type: integer}
+        name: {type: string}
+        prefix: {type: string}
+        created_at: {}
+        expires_at: {}
+        last_used_at: {}
+        revoked_at: {}
+        status:
+          type: string
+          enum: [active, expired, revoked]
+        gitlab_path_prefix:
+          type: string
+          description: Stored column. Create API does not set it and the scan guard does not enforce it.

@@ -302,6 +302,56 @@ def test_history_keeps_twenty_scans_for_each_project() -> None:
     assert "a00" not in ids
 
 
+def test_ci_scans_do_not_crowd_out_console_reports() -> None:
+    user = {
+        "username": "ada",
+        "role": "developer",
+        "allow_semgrep": True,
+        "allow_checkov": False,
+        "allow_sonar": False,
+        "allow_trivy": False,
+    }
+    scans = [
+        {
+            "id": f"ci{index:02d}",
+            "repo": "https://example.com/a.git",
+            "project_slug": "app",
+            "owner": "ci",
+            "ci_meta": {"pipeline_id": str(index)},
+            "tools": ["semgrep"],
+            "status": "done",
+            "findings": [],
+            "created_at": f"2026-11-{index + 1:02d}",
+        }
+        for index in range(21)
+    ]
+    scans.append(
+        {
+            "id": "hand",
+            "repo": "https://example.com/a.git",
+            "project_slug": "app",
+            "owner": "ada",
+            "tools": ["semgrep"],
+            "status": "done",
+            "findings": [],
+            "created_at": "2026-10-01",
+        }
+    )
+    shown = recent_per_project(
+        user,
+        scans,
+        summary=True,
+        group_keys={"app"},
+    )
+    ids = [item["id"] for item in shown]
+    ci_rows = [item for item in shown if item["owner"] == "ci"]
+
+    assert "hand" in ids
+    assert len(ci_rows) == 20
+    assert "ci20" in ids
+    assert "ci00" not in ids
+
+
 def test_a_finished_scan_covers_the_requested_tools() -> None:
     assert tools_cover(["semgrep", "checkov"], ["semgrep"]) is True
     assert tools_cover(["semgrep"], ["semgrep", "checkov"]) is False

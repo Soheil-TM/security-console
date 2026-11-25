@@ -114,16 +114,31 @@ def can_view_scan(
     if not bypasses_project_scope(user):
         keys = group_keys or set()
         slug = str(scan.get("project_slug") or "").strip().lower()
-        legacy = project_key(scan)
-        if slug and slug in keys or legacy in keys:
-            pass
-        else:
+        # A filed project is the only key. The legacy URL must not open a
+        # scan that belongs to a different project.
+        if slug:
+            if slug not in keys:
+                return False
+        elif project_key(scan) not in keys:
             return False
     allowed = access_map(user)
     tools = [tool for tool in scan.get("tools") or [] if tool in TOOLS]
     if not tools:
         return True
     return any(allowed.get(tool, False) for tool in tools)
+
+
+def is_ci_scan(scan: dict[str, Any]) -> bool:
+    """True when this scan was enqueued by the CI API.
+
+    Owner ``ci`` is the mark set at create time. Non-empty ``ci_meta`` is a
+    second signal so a pipeline row stays out of the console report lane.
+    """
+
+    if str(scan.get("owner") or "").strip().lower() == "ci":
+        return True
+    meta = scan.get("ci_meta")
+    return isinstance(meta, dict) and bool(meta)
 
 
 def recent_per_project(
@@ -134,14 +149,19 @@ def recent_per_project(
     group_keys: set[str] | None = None,
     limit: int = 20,
 ) -> list[dict[str, Any]]:
-    """Keep the newest scans for each repository or image. Guest scans stay out."""
+    """Keep the newest scans for each repository or image.
+
+    Console scans and CI scans each keep their own newest ``limit`` rows, so
+    a busy pipeline cannot push a person's reports out of the list. Guest
+    scans stay out.
+    """
 
     ordered = sorted(
         (item for item in items if not item.get("guest")),
         key=lambda item: str(item.get("created_at") or ""),
         reverse=True,
     )
-    counts: dict[str, int] = {}
+    counts: dict[tuple[str, str], int] = {}
     visible: list[dict[str, Any]] = []
     for item in ordered:
         shown = present_scan(
@@ -152,7 +172,7 @@ def recent_per_project(
         )
         if shown is None:
             continue
-        key = scan_project_ref(item)
+        key = ("ci" if is_ci_scan(item) else "console", scan_project_ref(item))
         taken = counts.get(key, 0)
         if taken >= limit:
             continue

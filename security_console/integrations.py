@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable
 from typing import Any
-from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
+from urllib.parse import parse_qsl, quote, urlencode, urlparse, urlunparse
 import re
 
 import psycopg
@@ -144,11 +144,13 @@ def credentials_for(scan: dict[str, Any]) -> dict[str, str]:
         }
     else:
         repo = str(scan.get("repo") or "")
-        match = matching_github(repo, rows) or matching_gitlab(repo, rows)
+        gitlab = matching_gitlab(repo, rows)
+        scoped = gitlab is not None and _gitlab_repo_address(gitlab) == repo
+        match = gitlab if scoped else matching_github(repo, rows) or gitlab
         if match is None or not match.get("secret"):
             return {}
         found = {"clone_token": str(match["secret"])}
-        if match.get("kind") == "github":
+        if scoped or match.get("kind") == "github":
             found["clone_style"] = "basic"
     ca_cert = str(match.get("ca_cert") or "")
     if ca_cert:
@@ -160,6 +162,13 @@ def matching_gitlab(repo: str, rows: list[dict[str, Any]]) -> dict[str, Any] | N
     """Return the GitLab connection whose address contains this repository."""
 
     return _matching_repo_kind(repo, rows, "gitlab")
+
+
+def _gitlab_repo_address(row: dict[str, Any]) -> str:
+    address = str(row.get("base_url") or "").rstrip("/")
+    if row.get("kind") == "gitlab" and urlparse(address).path.endswith(".git"):
+        return address
+    return ""
 
 
 def matching_github(repo: str, rows: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -179,10 +188,15 @@ def _matching_repo_kind(
         if row.get("kind") != kind:
             continue
         base = str(row.get("base_url") or "").rstrip("/")
-        if repo == base or repo.startswith(base + "/"):
-            if len(base) > best:
-                found = row
-                best = len(base)
+        if not base:
+            continue
+        if kind == "gitlab" and _gitlab_repo_address(row):
+            matched = repo == base
+        else:
+            matched = repo == base or repo.startswith(base + "/")
+        if matched and len(base) > best:
+            found = row
+            best = len(base)
     return found
 
 
@@ -377,6 +391,9 @@ def _list_projects(integration_id: int) -> Reply:
 
 def _probe(current: dict[str, Any]) -> str:
     if current["kind"] == "gitlab":
+        if _gitlab_repo_address(current):
+            _gitlab_projects(current)
+            return "GitLab accepted the project token."
         status, _body = _http(
             current["base_url"].rstrip("/") + "/api/v4/projects?simple=true&per_page=1",
             headers={"PRIVATE-TOKEN": str(current["secret"])},
@@ -412,7 +429,13 @@ def _probe_registry(current: dict[str, Any]) -> str:
     if status == 200:
         return "Registry accepted the account."
     if status == 401 and challenge:
-        token = _registry_bearer_token(challenge, username, secret, ca_pem)
+        token = _registry_bearer_token(
+            challenge,
+            username,
+            secret,
+            ca_pem,
+            str(current.get("base_url") or ""),
+        )
         if token:
             status, _body, _chal = _http_detail(
                 url,
@@ -424,18 +447,45 @@ def _probe_registry(current: dict[str, Any]) -> str:
     raise RuntimeError("The registry rejected the account.")
 
 
+def _realm_stays_on_registry(realm: str, registry_base: str) -> bool:
+    """True when the challenge realm is the same host as the saved registry."""
+
+    if not realm or any(ord(ch) < 32 or ch.isspace() for ch in realm):
+        return False
+    parsed = urlparse(realm)
+    if parsed.username or parsed.password:
+        return False
+    if parsed.scheme not in {"https", "http"} or not parsed.hostname:
+        return False
+    configured = urlparse(_registry_url(registry_base))
+    realm_host = parsed.hostname.lower().rstrip(".")
+    configured_host = (configured.hostname or "").lower().rstrip(".")
+    if not configured_host or realm_host != configured_host:
+        return False
+    return configured.scheme != "https" or parsed.scheme == "https"
+
+
 def _registry_bearer_token(
     challenge: str,
     username: str,
     password: str,
     ca_pem: str,
+    registry_base: str,
 ) -> str:
+    """Exchange a Bearer challenge without sending the password to another host.
+
+    The realm must stay on the saved registry host. An https registry cannot
+    be downgraded to http. ``clone_pins`` still rejects loopback and metadata.
+    """
+
+    if not isinstance(challenge, str) or len(challenge) > 8192:
+        return ""
     params = {
         key: value
         for key, value in re.findall(r'(\w+)="([^"]*)"', challenge)
     }
     realm = params.get("realm") or ""
-    if not realm.startswith("https://") and not realm.startswith("http://"):
+    if not _realm_stays_on_registry(realm, registry_base):
         return ""
     if clone_pins(_origin(realm)) is None:
         return ""
@@ -449,11 +499,15 @@ def _registry_bearer_token(
     if username:
         query["account"] = username
     parsed = urlparse(realm)
+    host = parsed.hostname or ""
+    netloc = f"[{host}]" if ":" in host else host
+    if parsed.port:
+        netloc = f"{netloc}:{parsed.port}"
     token_url = urlunparse(
         (
             parsed.scheme,
-            parsed.netloc,
-            parsed.path,
+            netloc,
+            parsed.path or "/",
             "",
             urlencode(query),
             "",
@@ -473,6 +527,16 @@ def _registry_bearer_token(
 def _gitlab_projects(current: dict[str, Any]) -> list[dict[str, str]]:
     found: list[dict[str, str]] = []
     base = current["base_url"].rstrip("/")
+    if _gitlab_repo_address(current):
+        encoded = quote(urlparse(base).path.removeprefix("/").removesuffix(".git"), safe="")
+        status, project = _http(
+            _origin(base) + "api/v4/projects/" + encoded,
+            headers={"PRIVATE-TOKEN": str(current["secret"])},
+            ca_pem=str(current.get("ca_cert") or ""),
+        )
+        if status != 200 or not isinstance(project, dict) or project.get("http_url_to_repo") != base:
+            raise RuntimeError("GitLab could not verify the saved repository.")
+        return [{"path": str(project["path_with_namespace"]), "url": base}]
     for page in range(1, 6):
         status, body = _http(
             base + "/api/v4/projects?simple=true&archived=false&per_page=100&page="

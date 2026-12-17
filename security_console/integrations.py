@@ -150,7 +150,9 @@ def credentials_for(scan: dict[str, Any]) -> dict[str, str]:
         if match is None or not match.get("secret"):
             return {}
         found = {"clone_token": str(match["secret"])}
-        if scoped or match.get("kind") == "github":
+        # Git fetch accepts the token as Basic auth. PRIVATE-TOKEN is an API
+        # header, and GitLab answers the git HTTP service with 401.
+        if match.get("kind") in {"gitlab", "github"}:
             found["clone_style"] = "basic"
     ca_cert = str(match.get("ca_cert") or "")
     if ca_cert:

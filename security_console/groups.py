@@ -10,11 +10,15 @@ from flask import Flask, Response, g, jsonify, request
 from psycopg.errors import UniqueViolation
 
 from security_console import db
+from security_console.access import access_map, can_scan_project, can_start_scan
 from security_console.authz import (
     can_edit_group,
     can_manage_all_groups,
+    can_start_scan_by_role,
     can_write_triage_by_role,
 )
+from security_console.schedules import enqueue_project_targets
+from security_console.tool_results import retry_tools
 
 Reply = Response | tuple[Response, int]
 _MAX_NAME = 80
@@ -45,6 +49,10 @@ def install_groups(app: Flask) -> None:
     @app.delete("/api/groups/<int:group_id>")
     def delete_project_group(group_id: int) -> Reply:
         return _call(app, lambda: _delete_group(app, group_id))
+
+    @app.post("/api/groups/<int:group_id>/scans")
+    def scan_project_group(group_id: int) -> Reply:
+        return _call(app, lambda: _scan_group(app, group_id))
 
 
 def _call(app: Flask, action: Callable[[], Reply]) -> Reply:
@@ -225,6 +233,206 @@ def _delete_group(app: Flask, group_id: int) -> Reply:
     db.delete_group(group_id)
     app.logger.info("group deleted id=%s", group_id)
     return jsonify({"ok": True})
+
+
+def _visible_group(user: dict[str, Any], group_id: int) -> dict[str, Any] | None:
+    """Return the group when this account may see it."""
+
+    group = db.get_group(group_id)
+    if group is None:
+        return None
+    if can_manage_all_groups(user):
+        return group
+    username = str(user.get("username") or "")
+    members = group.get("members") or []
+    if any(item.get("username") == username for item in members):
+        return group
+    return None
+
+
+def _scan_tools(user: dict[str, Any], body: Any) -> list[str] | None:
+    """Tools this account may run. None means the request listed a bad tool."""
+
+    allowed = access_map(user)
+    known = ("semgrep", "checkov", "sonar", "trivy")
+    permitted = [tool for tool in known if allowed.get(tool)]
+    if not isinstance(body, dict) or body.get("tools") is None:
+        return permitted
+    raw = body.get("tools")
+    if not isinstance(raw, list) or not all(isinstance(item, str) for item in raw):
+        return None
+    chosen: list[str] = []
+    for tool in raw:
+        if tool not in known:
+            return None
+        if tool in permitted and tool not in chosen:
+            chosen.append(tool)
+    return chosen
+
+
+def _scan_group(app: Flask, group_id: int) -> Reply:
+    """Queue one scan for every target of every project in the group."""
+
+    user = g.user
+    if not can_start_scan_by_role(user):
+        return jsonify({"error": "You do not have permission."}), 403
+    group = _visible_group(user, group_id)
+    if group is None:
+        return jsonify({"error": "Group not found."}), 404
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body, dict):
+        return jsonify({"error": "Select at least one tool."}), 400
+    scope = str(body.get("scope") or "all")
+    if scope not in {"all", "failed"}:
+        return jsonify({"error": "Choose a scan scope."}), 400
+    tools = _scan_tools(user, body)
+    if tools is None:
+        return jsonify({"error": "Select at least one tool."}), 400
+    if not tools or not can_start_scan(user, tools):
+        return jsonify({"error": "You do not have permission."}), 403
+    projects = list(group.get("projects") or [])
+    if not projects:
+        return jsonify({"error": "This group has no projects."}), 400
+    try:
+        from security_console.authz import bypasses_project_scope
+
+        group_keys = (
+            set()
+            if bypasses_project_scope(user)
+            else db.group_project_keys(int(user["id"]))
+        )
+    except (TypeError, ValueError):
+        return jsonify({"error": "You do not have permission."}), 403
+    owner = str(user.get("username") or "")
+    totals = {
+        "enqueued": 0,
+        "skipped": 0,
+        "invalid": 0,
+        "queue_full": False,
+        "denied": 0,
+        "unchanged": 0,
+        "scans": [],
+    }
+    prepared: list[tuple[str, dict[str, Any]]] = []
+    for item in projects:
+        slug = str(item.get("slug") or "")
+        project = db.get_project_by_slug(slug) if slug else None
+        if project is None or not project.get("targets"):
+            totals["invalid"] += 1
+            continue
+        if not can_scan_project(user, tools, slug, group_keys):
+            totals["denied"] += 1
+            continue
+        prepared.append((slug, project))
+    history: dict[tuple[int, str, str, str], dict[str, Any]] = {}
+    if scope == "failed" and prepared:
+        try:
+            rows = db.latest_finished_for_projects(
+                [int(project["id"]) for _slug, project in prepared]
+            )
+        except psycopg.Error:
+            app.logger.error("group scan history lookup failed id=%s", group_id)
+            return jsonify({"error": "Sign-in is unavailable."}), 503
+        for row in rows:
+            history[
+                (
+                    int(row["project_id"]),
+                    str(row.get("target") or ""),
+                    str(row.get("repo") or ""),
+                    str(row.get("image") or ""),
+                )
+            ] = row
+    for slug, project in prepared:
+        jobs: list[tuple[dict[str, Any], list[str]]] = []
+        if scope == "failed":
+            for target in list(project.get("targets") or []):
+                kind = str(target.get("kind") or "")
+                value = str(target.get("target") or "").strip()
+                repo = value if kind == "repo" else ""
+                image = value if kind == "image" else ""
+                previous = history.get((int(project["id"]), kind, repo, image))
+                chosen = retry_tools(previous, tools)
+                if chosen is None:
+                    totals["unchanged"] += 1
+                    continue
+                narrow = dict(project)
+                narrow["targets"] = [target]
+                jobs.append((narrow, chosen))
+        else:
+            jobs.append((project, tools))
+        for narrowed, chosen in jobs:
+            try:
+                result = enqueue_project_targets(
+                    narrowed,
+                    chosen,
+                    owner=owner,
+                    priority=0,
+                    strict_tools=True,
+                )
+            except RuntimeError:
+                app.logger.error("group scan store is not ready")
+                return jsonify({"error": "The scanner is not ready."}), 503
+            totals["enqueued"] += int(result["enqueued"])
+            totals["skipped"] += int(result["skipped"])
+            totals["invalid"] += int(result["invalid"])
+            totals["queue_full"] = totals["queue_full"] or bool(result["queue_full"])
+            for scan in result.get("scans") or []:
+                totals["scans"].append(
+                    {
+                        "id": scan.get("id") or "",
+                        "project_slug": scan.get("project_slug") or slug,
+                        "target": scan.get("target") or "",
+                        "repo": scan.get("repo") or "",
+                        "image": scan.get("image") or "",
+                        "tools": list(scan.get("tools") or []),
+                    }
+                )
+            if result.get("queue_full"):
+                break
+        if totals["queue_full"]:
+            break
+    if totals["enqueued"] == 0 and totals["queue_full"] and totals["skipped"] == 0:
+        return jsonify(
+            {
+                "error": (
+                    "Too many scans are waiting. "
+                    "Try again when the queue is shorter."
+                )
+            }
+        ), 429
+    if (
+        totals["enqueued"] == 0
+        and totals["skipped"] == 0
+        and totals["denied"]
+        and not totals["invalid"]
+        and not totals["unchanged"]
+    ):
+        return jsonify({"error": "You do not have permission."}), 403
+    if (
+        totals["enqueued"] == 0
+        and totals["skipped"] == 0
+        and not totals["unchanged"]
+    ):
+        return jsonify({"error": "This group has no scan targets."}), 400
+    app.logger.info(
+        "group scan id=%s scope=%s enqueued=%s skipped=%s unchanged=%s",
+        group_id,
+        scope,
+        totals["enqueued"],
+        totals["skipped"],
+        totals["unchanged"],
+    )
+    return jsonify(
+        {
+            "enqueued": totals["enqueued"],
+            "skipped": totals["skipped"],
+            "invalid": totals["invalid"],
+            "queue_full": totals["queue_full"],
+            "unchanged": totals["unchanged"],
+            "scope": scope,
+            "scans": totals["scans"],
+        }
+    ), 202
 
 
 def _can_edit(user: dict[str, Any], group: dict[str, Any]) -> bool:

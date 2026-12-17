@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from security_console.tool_results import normalize_tool_results
+from security_console.tool_results import normalize_tool_results, retry_tools
 
 
 def test_normalize_keeps_stored_rows() -> None:
@@ -135,3 +135,39 @@ def test_normalize_ignores_unknown_checkov_coverage() -> None:
         [{"tool": "checkov", "status": "ok", "coverage": "weird"}],
     )
     assert "coverage" not in rows[0]
+
+
+def test_retry_tools_keeps_only_the_failed_tool() -> None:
+    scan = {
+        "status": "failed",
+        "tools": ["semgrep", "checkov", "sonar"],
+        "tool_results": [
+            {"tool": "semgrep", "status": "ok"},
+            {"tool": "checkov", "status": "failed", "error": "timed out"},
+            {"tool": "sonar", "status": "ok"},
+        ],
+    }
+    assert retry_tools(scan, ["semgrep", "checkov", "sonar"]) == ["checkov"]
+
+
+def test_retry_tools_skips_a_scan_that_passed() -> None:
+    scan = {
+        "status": "done",
+        "tools": ["semgrep", "checkov"],
+        "tool_results": [
+            {"tool": "semgrep", "status": "ok"},
+            {"tool": "checkov", "status": "ok"},
+        ],
+    }
+    assert retry_tools(scan, ["semgrep", "checkov"]) is None
+
+
+def test_retry_tools_reruns_everything_when_nothing_passed() -> None:
+    scan = {
+        "status": "failed",
+        "tools": ["semgrep", "checkov"],
+        "error": "Could not clone.",
+        "tool_results": [],
+    }
+    assert retry_tools(scan, ["semgrep", "checkov"]) == ["semgrep", "checkov"]
+    assert retry_tools(None, ["semgrep"]) == ["semgrep"]

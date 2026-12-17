@@ -392,9 +392,11 @@ def sonar_spec(
             f"-Dsonar.qualitygate.wait={'false' if larger_job else 'true'}",
             "-Dsonar.qualitygate.timeout=480",
             "-Dsonar.scm.disabled=true",
-            # Keep the Node analysis bridge lean on small hosts.
+            # Node heap plus the scanner JVM must fit in mem_limit. A 2048 MB
+            # Node heap inside the 2048 MB cgroup leaves the bridge no room
+            # and Sonar reports it as unresponsive.
             "-Dsonar.exclusions=**/node_modules/**,**/dist/**,**/.git/**,**/vendor/**,**/coverage/**",
-            "-Dsonar.javascript.node.maxspace=2048",
+            f"-Dsonar.javascript.node.maxspace={'1024' if larger_job else '768'}",
             # SCA dependency gathering OOMs/hangs under the scanner cgroup.
             "-Dsonar.sca.disabled=true",
             "-Dsonar.scanner.proxyHost=",

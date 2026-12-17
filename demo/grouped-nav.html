@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nav demo — Security console</title>
+  <style>
+    @font-face {
+      font-family: "Vazirmatn";
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url("../static/fonts/Vazirmatn-Regular.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Vazirmatn";
+      font-style: normal;
+      font-weight: 600;
+      font-display: swap;
+      src: url("../static/fonts/Vazirmatn-SemiBold.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Vazirmatn";
+      font-style: normal;
+      font-weight: 700;
+      font-display: swap;
+      src: url("../static/fonts/Vazirmatn-Bold.woff2") format("woff2");
+    }
+    :root {
+      --bg: #e7edf3;
+      --primary: #152232;
+      --primary-2: #1c2d42;
+      --primary-3: #214057;
+      --secondary: #0f766e;
+      --secondary-2: #115e59;
+      --accent: #2dd4bf;
+      --card: #ffffff;
+      --ink: #152232;
+      --muted: #5d6d80;
+      --line: #d5dee8;
+      --on-primary: #d5e0ec;
+      --on-primary-dim: #9aafc3;
+      --critical: #b71c1c;
+      --high: #e65100;
+    }
+    html.dark {
+      --bg: #101820;
+      --primary: #0c1622;
+      --primary-2: #15283a;
+      --primary-3: #214057;
+      --card: #1a2838;
+      --ink: #e7eef6;
+      --muted: #9aafc3;
+      --line: #2c4258;
+      --on-primary: #d5e0ec;
+      --on-primary-dim: #9aafc3;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      font-family: Vazirmatn, "Segoe UI", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      font-size: 14px;
+    }
+    button, input, select { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    .app { display: flex; flex-direction: column; height: 100%; background: var(--bg); }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      min-height: 56px;
+      padding: 8px 16px;
+      background: var(--primary);
+      color: var(--on-primary);
+      border-bottom: 1px solid var(--primary-2);
+      flex: none;
+    }
+    .brand { display: flex; gap: 10px; align-items: center; }
+    .brand svg { width: 32px; height: 32px; flex: none; }
+    .brand strong { display: block; color: #fff; font-size: 14px; }
+    .brand small { color: var(--on-primary-dim); font-size: 12px; }
+    .palette { display: flex; flex-wrap: wrap; gap: 10px 14px; }
+    .palette span { display: inline-flex; align-items: center; gap: 6px; color: var(--on-primary); font-size: 12px; }
+    .swatch { width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--on-primary-dim); display: inline-block; }
+    .swatch.bg { background: var(--bg); }
+    .swatch.primary { background: var(--primary); }
+    .swatch.secondary { background: var(--secondary); }
+    .swatch.accent { background: var(--accent); }
+    .top-actions { display: flex; align-items: center; gap: 10px; }
+    .profile { position: relative; }
+    .profile-btn {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      border: 1px solid #33506a;
+      border-radius: 999px;
+      background: var(--primary-3);
+      color: #fff;
+      padding: 4px 12px 4px 4px;
+    }
+    .avatar {
+      width: 28px; height: 28px; border-radius: 50%;
+      background: var(--accent); color: var(--primary);
+      display: grid; place-items: center; font-size: 12px; font-weight: 700;
+    }
+    .profile-btn small { display: block; color: var(--on-primary-dim); font-size: 11px; }
+    .menu {
+      position: absolute;
+      right: 0;
+      top: calc(100% + 8px);
+      width: 280px;
+      background: var(--card);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 8px;
+      z-index: 5;
+    }
+    .menu-card { display: flex; gap: 8px; align-items: center; padding: 8px; }
+    .menu-row, .menu-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      color: var(--ink);
+      border: 0;
+      border-radius: 8px;
+      padding: 8px;
+    }
+    .menu-item:hover, .menu-row:hover { background: var(--bg); }
+    .menu-item.danger { color: var(--critical); }
+    .menu .field {
+      background: var(--bg);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 6px 8px;
+    }
+    .menu-note { margin: 0; padding: 0 8px 8px; color: var(--muted); font-size: 12px; line-height: 1.4; }
+    .workspace { display: flex; flex: 1; min-height: 0; background: var(--bg); }
+    .rail {
+      width: 248px;
+      flex: none;
+      background: var(--primary);
+      color: var(--on-primary);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .rail nav { padding: 10px 8px; display: flex; flex-direction: column; gap: 2px; flex: 1; overflow: auto; }
+    .rail button {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      color: var(--on-primary);
+      border: 0;
+      border-radius: 8px;
+      padding: 9px 10px;
+    }
+    .rail button .label { flex: 1; }
+    .rail button .chev { width: 14px; height: 14px; color: var(--on-primary-dim); flex: none; }
+    .rail button:hover { background: var(--primary-2); color: #fff; }
+    .rail button.on {
+      background: var(--primary-3);
+      color: #fff;
+      box-shadow: inset 3px 0 0 var(--accent);
+    }
+    .rail button:focus-visible,
+    .panel button:focus-visible,
+    .topbar button:focus-visible,
+    .main button:focus-visible,
+    .main a:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    .count {
+      min-width: 1.4rem;
+      height: 18px;
+      padding: 0 6px;
+      border-radius: 99px;
+      background: var(--primary-2);
+      color: var(--on-primary);
+      font-size: 11px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .count.hot { background: var(--critical); color: #fff; }
+    .rail-foot {
+      padding: 12px 16px 16px;
+      color: var(--on-primary-dim);
+      font-size: 12px;
+      line-height: 1.45;
+      border-top: 1px solid var(--primary-2);
+    }
+    .panel {
+      width: 0;
+      flex: none;
+      overflow: hidden;
+      background: var(--card);
+      color: var(--ink);
+      border-right: 0 solid var(--line);
+    }
+    .workspace.open .panel { width: 280px; border-right-width: 1px; }
+    .panel-inner { width: 280px; height: 100%; display: flex; flex-direction: column; min-height: 0; }
+    .panel-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 16px 14px 8px;
+      background: var(--card);
+    }
+    .panel-head h2 { margin: 0; font-size: 16px; color: var(--ink); font-weight: 600; }
+    .panel-head h2:focus { outline: none; }
+    .panel-head p { margin: 4px 0 0; color: var(--muted); font-size: 12px; line-height: 1.4; }
+    .icon-btn {
+      width: 28px; height: 28px; border: 0; border-radius: 8px;
+      background: transparent; color: var(--ink); display: grid; place-items: center;
+    }
+    .icon-btn:hover { background: var(--bg); }
+    .panel-body { padding: 4px 8px 12px; overflow: auto; flex: 1; background: var(--card); }
+    .section-label {
+      margin: 12px 10px 4px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: .04em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .panel button.item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      color: var(--ink);
+      border: 0;
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+    .panel button.item:hover { background: var(--bg); }
+    .panel button.item.on {
+      background: var(--secondary);
+      color: #fff;
+      box-shadow: inset 3px 0 0 var(--accent);
+    }
+    .main { flex: 1; min-width: 0; overflow: auto; padding: 22px 24px 40px; background: var(--bg); }
+    .page-head { margin-bottom: 16px; }
+    .page-head h1 { margin: 0 0 4px; font-size: 22px; color: var(--ink); }
+    .page-head p { margin: 0; color: var(--muted); max-width: 68ch; line-height: 1.45; }
+    .card {
+      background: var(--card);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+    }
+    .pad { padding: 14px 16px; }
+    .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .metric b { display: block; font-size: 22px; color: var(--ink); }
+    .metric span { color: var(--muted); font-size: 12px; }
+    .row, .rp {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 16px;
+      background: var(--card);
+      color: var(--ink);
+    }
+    .row + .row, .rp + .rp { border-top: 1px solid var(--line); }
+    .row strong, .rp strong { display: block; }
+    .row span, .rp span { color: var(--muted); font-size: 12px; }
+    .rp.overview { padding-left: 28px; }
+    .rp.child { padding-left: 28px; }
+    .badge {
+      font-style: normal;
+      font-size: 11px;
+      font-weight: 700;
+      border-radius: 99px;
+      padding: 3px 8px;
+      background: var(--bg);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      white-space: nowrap;
+    }
+    .badge.crit { background: var(--critical); color: #fff; border-color: var(--critical); }
+    .badge.high { background: var(--high); color: #fff; border-color: var(--high); }
+    .badge.ok { background: var(--secondary); color: #fff; border-color: var(--secondary); }
+    .launch { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; padding: 14px; }
+    .launch label, .checks label { display: flex; flex-direction: column; gap: 4px; min-width: 180px; flex: 1; }
+    .checks { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 14px 14px; }
+    .checks label {
+      flex-direction: row;
+      align-items: center;
+      min-width: 0;
+      gap: 8px;
+      background: var(--bg);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+    .field-label, .launch label span { font-size: 12px; color: var(--muted); }
+    .field {
+      background: var(--bg);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+    .go {
+      background: var(--secondary);
+      color: #fff;
+      border: 0;
+      border-radius: 8px;
+      padding: 9px 14px;
+      font-weight: 700;
+    }
+    .go:hover { background: var(--secondary-2); }
+    .ghost {
+      background: var(--card);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 8px 12px;
+    }
+    .toast { margin: 12px 0 0; color: var(--muted); font-size: 13px; }
+    .tools { display: flex; flex-wrap: wrap; gap: 8px; }
+    .tool {
+      background: var(--card);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 12px 14px;
+      min-width: 160px;
+    }
+    .tool b { display: block; }
+    .tool span { color: var(--muted); font-size: 12px; }
+    @media (max-width: 980px) {
+      .metrics { grid-template-columns: 1fr 1fr; }
+      .palette { display: none; }
+    }
+    @media (max-width: 860px) {
+      .workspace.open .panel {
+        position: absolute;
+        left: 248px;
+        top: 0;
+        bottom: 0;
+        z-index: 4;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#2dd4bf" d="M16 2.5 27.5 7v8.2c0 7.2-4.6 12.2-11.5 14.3C9.1 27.4 4.5 22.4 4.5 15.2V7z"/></svg>
+        <div>
+          <strong>Security console</strong>
+          <small>Code and host scans</small>
+        </div>
+      </div>
+      <div class="palette" aria-label="Color roles">
+        <span><i class="swatch bg"></i> Background</span>
+        <span><i class="swatch primary"></i> Primary</span>
+        <span><i class="swatch secondary"></i> Secondary</span>
+        <span><i class="swatch accent"></i> Accent</span>
+      </div>
+      <div class="top-actions">
+        <div class="profile">
+          <button type="button" class="profile-btn" id="profile-btn" aria-expanded="false" aria-controls="profile-menu">
+            <span class="avatar" aria-hidden="true">S</span>
+            <span><b>soheil</b><small>Admin</small></span>
+          </button>
+          <div class="menu" id="profile-menu" hidden>
+            <div class="menu-card">
+              <span class="avatar" aria-hidden="true">S</span>
+              <div><strong>soheil</strong><small style="display:block;color:var(--muted)">Admin</small></div>
+            </div>
+            <div class="menu-row">
+              <span>Dark mode</span>
+              <button type="button" id="theme" aria-pressed="false">Off</button>
+            </div>
+            <label class="menu-row" for="idle-timeout">
+              <span>Idle timeout</span>
+              <select id="idle-timeout" class="field">
+                <option>5 minutes</option>
+                <option selected>15 minutes</option>
+                <option>30 minutes</option>
+                <option>60 minutes</option>
+              </select>
+            </label>
+            <p class="menu-note">The session ends after this much inactivity. The shortest is 5 minutes and the longest is 60.</p>
+            <button type="button" class="menu-item" id="change-password">Change password</button>
+            <button type="button" class="menu-item danger" id="logout">Sign out</button>
+          </div>
+        </div>
+      </div>
+    </header>
+    <div class="workspace" id="workspace">
+      <aside class="rail">
+        <nav id="rail" aria-label="Primary"></nav>
+        <div class="rail-foot">Semgrep · Checkov<br>Trivy · SonarQube</div>
+      </aside>
+      <div class="panel" id="panel-wrap">
+        <div class="panel-inner">
+          <div class="panel-head">
+            <div>
+              <h2 id="panel-title" tabindex="-1"></h2>
+              <p id="panel-blurb"></p>
+            </div>
+            <button type="button" class="icon-btn" id="panel-close" aria-label="Close side navigation">
+              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            </button>
+          </div>
+          <div class="panel-body" id="panel"></div>
+        </div>
+      </div>
+      <main class="main" id="main"></main>
+    </div>
+  </div>
+  <script>
+    const CHEV = '<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+    const RAIL = [
+      { id: "dashboard", label: "Dashboard", page: "dashboard" },
+      { id: "scans", label: "Scans", count: 12, panel: "scans" },
+      { id: "ci", label: "CI/CD", count: 2, panel: "ci" },
+      { id: "knowledge", label: "Knowledge", page: "knowledge" },
+      { id: "triage", label: "Triage", count: 4, hot: true, page: "triage" },
+      { id: "settings", label: "Settings", panel: "settings" },
+      { id: "sonar", label: "SonarQube", external: true, page: "sonar" }
+    ];
+
+    const PANELS = {
+      scans: {
+        title: "Scans",
+        blurb: "Image and Repository stay separate. Each one still has New scan and Reports.",
+        sections: [
+          { label: "Image", items: [
+            { id: "image-scan", label: "New scan", page: "image-scan" },
+            { id: "image-reports", label: "Reports", page: "image-reports" }
+          ]},
+          { label: "Repository", items: [
+            { id: "repo-scan", label: "New scan", page: "repo-scan" },
+            { id: "repo-reports", label: "Reports", page: "repo-reports" }
+          ]}
+        ]
+      },
+      ci: {
+        title: "CI/CD",
+        blurb: "Pipeline reports only. Image and Repository stay separate. New scan is not in this menu.",
+        sections: [
+          { label: "Image", items: [
+            { id: "ci-image-reports", label: "Reports", page: "ci-image-reports" }
+          ]},
+          { label: "Repository", items: [
+            { id: "ci-repo-reports", label: "Reports", page: "ci-repo-reports" }
+          ]}
+        ]
+      },
+      settings: {
+        title: "Settings",
+        blurb: "The same eight screens, in the same order. Nothing here moved to another group.",
+        sections: [
+          { items: [
+            { id: "users", label: "Users", page: "users" },
+            { id: "access", label: "Tool access", page: "access" },
+            { id: "projects", label: "Projects", page: "projects" },
+            { id: "groups", label: "Groups", page: "groups" },
+            { id: "connections", label: "Connections", page: "connections" },
+            { id: "ci-tokens", label: "CI API tokens", page: "ci-tokens" },
+            { id: "schedules", label: "Schedules", page: "schedules" },
+            { id: "sonar-setup", label: "Sonar setup", page: "sonar-setup" }
+          ]}
+        ]
+      }
+    };
+
+    const state = { group: null, page: "dashboard", item: "dashboard" };
+
+    function ownerOf(page) {
+      for (const rail of RAIL) {
+        if (rail.page === page) return rail.id;
+        const panel = PANELS[rail.panel];
+        if (!panel) continue;
+        for (const section of panel.sections) {
+          if (section.items.some((item) => item.page === page)) return rail.id;
+        }
+      }
+      return "dashboard";
+    }
+
+    function findItem(id) {
+      for (const panel of Object.values(PANELS)) {
+        for (const section of panel.sections) {
+          const hit = section.items.find((item) => item.id === id);
+          if (hit) return hit;
+        }
+      }
+      return null;
+    }
+
+    function countHtml(count, hot) {
+      if (!count) return "";
+      return '<span class="count' + (hot ? " hot" : "") + '">' + count + "</span>";
+    }
+
+    function renderRail() {
+      const owner = ownerOf(state.page);
+      document.getElementById("rail").innerHTML = RAIL.map((item) => {
+        const open = state.group === item.id;
+        const on = item.id === owner || open;
+        const chev = item.panel ? CHEV : "";
+        const ext = item.external ? " ↗" : "";
+        return '<button type="button" data-nav="' + item.id + '" class="' + (on ? "on" : "") + '" aria-expanded="' + (item.panel ? String(open) : "false") + '">'
+          + '<span class="label">' + item.label + ext + "</span>"
+          + countHtml(item.count, item.hot)
+          + chev
+          + "</button>";
+      }).join("");
+    }
+
+    function renderPanel() {
+      const group = PANELS[state.group];
+      document.getElementById("workspace").classList.toggle("open", Boolean(group));
+      if (!group) {
+        document.getElementById("panel").innerHTML = "";
+        return;
+      }
+      document.getElementById("panel-title").textContent = group.title;
+      document.getElementById("panel-blurb").textContent = group.blurb;
+      document.getElementById("panel").innerHTML = group.sections.map((section) => {
+        const label = section.label ? '<div class="section-label">' + section.label + "</div>" : "";
+        const items = section.items.map((item) => {
+          const on = state.item === item.id;
+          return '<button type="button" class="item' + (on ? " on" : "") + '" data-item="' + item.id + '"><span>' + item.label + "</span></button>";
+        }).join("");
+        return label + items;
+      }).join("");
+    }
+
+    function row(title, meta, badge, tone) {
+      return '<div class="row"><div><strong>' + title + '</strong><span>' + meta + '</span></div><em class="badge ' + (tone || "") + '">' + badge + "</em></div>";
+    }
+
+    function shell(title, lede, body) {
+      return '<div class="page-head"><h1>' + title + "</h1><p>" + lede + "</p></div>" + body;
+    }
+
+    function list(title, lede, rows) {
+      return shell(title, lede, '<div class="card">' + rows + "</div>");
+    }
+
+    function reportTree(projects) {
+      return '<div class="card">' + projects.map((project) => {
+        const scans = project.scans.map((scan) =>
+          '<div class="rp child"><div><strong>' + scan.name + '</strong><span>' + scan.meta + '</span></div><em class="badge ' + (scan.tone || "") + '">' + scan.badge + "</em></div>"
+        ).join("");
+        return '<div class="rp"><div><strong>▸ ' + project.name + '</strong><span>' + project.meta + '</span></div></div>'
+          + scans
+          + '<div class="rp overview"><div><strong>Overview</strong><span>Chart of every scan</span></div></div>';
+      }).join("") + "</div>";
+    }
+
+    function scanForm(image) {
+      const tools = image
+        ? '<label><input type="checkbox" checked disabled> Trivy</label>'
+        : '<label><input type="checkbox" checked disabled> Semgrep</label><label><input type="checkbox" checked disabled> Checkov</label><label><input type="checkbox" checked disabled> SonarQube</label>';
+      const hint = image
+        ? "Image scans use Trivy. Pick an image on work-01, or type a name to pull it."
+        : "Repository scans use Semgrep, Checkov, and SonarQube.";
+      return shell(
+        image ? "Trivy image scan" : "Repository scan",
+        hint,
+        '<form class="card launch" id="launch"><label><span>Project</span><select class="field"><option>checkout</option><option>payments-api</option></select></label><label><span>' + (image ? "Image" : "Repository") + '</span><input class="field" value="' + (image ? "nginx:1.27" : "https://github.com/org/repo.git") + '" readonly></label><button class="go" type="submit">Start scan</button></form><div class="card" style="margin-top:12px"><div class="pad"><span class="field-label">Scanners</span></div><div class="checks">' + tools + '</div></div><p class="toast" id="toast" hidden>Demo only. This does not start a scan.</p>'
+      );
+    }
+
+    const PAGES = {
+      dashboard: {
+        html: shell(
+          "Dashboard",
+          "Each project uses its latest scan. Older scans are not added in.",
+          '<div class="metrics"><div class="card metric pad"><b>8</b><span>Projects</span></div><div class="card metric pad"><b>3</b><span>Critical findings</span></div><div class="card metric pad"><b>4</b><span>Waiting in triage</span></div><div class="card metric pad"><b>1</b><span>Scan running</span></div></div><div class="card">'
+            + row("payments-api", "Repository · latest scan", "2 critical", "crit")
+            + row("edge-gateway", "Image · latest scan", "Clean", "ok")
+            + row("checkout", "Repository · latest scan", "6 high", "high")
+          + "</div>"
+        )
+      },
+      "image-scan": { html: scanForm(true) },
+      "repo-scan": { html: scanForm(false) },
+      "image-reports": {
+        html: shell("Reports · Image", "Open Reports and choose a scan or Overview. This list is the image lane only.", reportTree([
+          { name: "edge", meta: "1 image", scans: [{ name: "nginx:1.27", meta: "Trivy · yesterday", badge: "Clean", tone: "ok" }] }
+        ]))
+      },
+      "repo-reports": {
+        html: shell("Reports · Repository", "Open Reports and choose a scan or Overview. This list is the repository lane only.", reportTree([
+          { name: "checkout", meta: "2 scans", scans: [{ name: "main", meta: "Semgrep, Checkov, SonarQube · Mon", badge: "6 high", tone: "high" }] },
+          { name: "payments-api", meta: "1 scan", scans: [{ name: "main", meta: "14m ago", badge: "2 critical", tone: "crit" }] }
+        ]))
+      },
+      "ci-image-reports": {
+        html: shell("CI/CD · Image · Reports", "No pipeline reports yet, until a runner sends an image scan. New scan stays under Scans, not here.", reportTree([
+          { name: "billing-worker", meta: "Pipeline image", scans: [{ name: "billing-worker:1.4.2", meta: "Trivy · pipeline 441", badge: "Running", tone: "" }] }
+        ]))
+      },
+      "ci-repo-reports": {
+        html: shell("CI/CD · Repository · Reports", "Pipeline repository reports. Schedules and CI API tokens stay under Settings.", reportTree([
+          { name: "checkout", meta: "Pipeline 1842", scans: [{ name: "release", meta: "GitHub Actions · 22m ago", badge: "Needs triage", tone: "high" }] }
+        ]))
+      },
+      knowledge: {
+        html: shell("Knowledge", "What each tool does, and how to use it from this page.",
+          '<div class="tools"><div class="tool"><b>Semgrep</b><span>Vulnerability patterns in code</span></div><div class="tool"><b>Checkov</b><span>Infrastructure as code</span></div><div class="tool"><b>Trivy</b><span>Image and dependency CVEs</span></div><div class="tool"><b>SonarQube</b><span>Quality gate on the repository</span></div></div>')
+      },
+      triage: {
+        html: list("Triage", "Findings assigned to you, and projects whose latest scan still needs investigate before push.",
+          row("payments-api", "Assigned to you · push blocked", "2 critical", "crit")
+          + row("checkout", "Needs investigate", "6 high", "high"))
+      },
+      users: {
+        html: list("Users", "Search, filter, edit, and delete. Roles: Admin, Developer, Viewer.",
+          row("soheil", "Admin", "You", "ok")
+          + row("lead.payments", "Developer", "Active", ""))
+      },
+      access: {
+        html: shell("Tool access", "An admin always has every tool. For everyone else, reports and new scans stay on the tools that are on. SonarQube analysis is a scan tool; opening the SonarQube site is only for a super admin.",
+          '<div class="card">' + row("Admin", "Semgrep, Checkov, Trivy, SonarQube", "Full", "ok") + row("Developer", "Semgrep, Trivy", "Limited", "") + "</div>")
+      },
+      projects: {
+        html: list("Projects", "A project ties repositories and images together. Scans, history, and push approval live under one slug.",
+          row("checkout", "1 repository · 1 image", "Active", "ok")
+          + row("payments-api", "1 repository", "Gate failed", "crit"))
+      },
+      groups: {
+        html: list("Groups", "A lead attaches projects. Members see those scans and open them to fix findings. The lead reads the result of the group here.",
+          row("payments", "checkout, payments-api · 4 members", "Lead", ""))
+      },
+      connections: {
+        html: list("Connections", "Save GitLab, GitHub, and the private registry once. A token stays on the server. Scans then offer those projects, and a lead can attach them to a group.",
+          row("GitHub · acme", "Used by checkout and payments-api", "Connected", "ok")
+          + row("Registry · registry.internal", "Image pulls", "Connected", "ok"))
+      },
+      "ci-tokens": {
+        html: list("CI API tokens", "Issue tokens for GitLab CI (and other runners). The full secret is shown once at create time; the console stores only a hash.",
+          row("checkout-gha", "Last used 22m ago", "Active", "ok"))
+      },
+      schedules: {
+        html: list("Schedules", "Rescan a project every N days. The console queues every attached repo and image when the schedule is due.",
+          row("checkout · every 7 days", "Repository and image · enabled", "On", "ok"))
+      },
+      "sonar-setup": {
+        html: shell("Sonar setup", "The scanner token and project are created when SonarQube starts. This page shows that state.",
+          '<div class="card pad"><p class="page-head" style="margin:0"><span style="color:var(--muted)">SonarQube setup has not finished.</span></p></div>')
+      },
+      sonar: {
+        html: shell("SonarQube", "This stays its own item at the bottom of the rail. In the console it opens SonarQube in a new browser tab.",
+          '<div class="card pad"><p style="margin:0;color:var(--muted)">Demo only. No external page was opened.</p></div>')
+      }
+    };
+
+    function renderMain() {
+      const page = PAGES[state.page];
+      document.getElementById("main").innerHTML = page.html;
+      const form = document.getElementById("launch");
+      if (form) {
+        form.addEventListener("submit", (event) => {
+          event.preventDefault();
+          document.getElementById("toast").hidden = false;
+        });
+      }
+    }
+
+    function render() {
+      renderRail();
+      renderPanel();
+      renderMain();
+    }
+
+    function openRail(id) {
+      const item = RAIL.find((entry) => entry.id === id);
+      if (!item.panel) {
+        state.group = null;
+        state.page = item.page;
+        state.item = item.id;
+        render();
+        return;
+      }
+      const closing = state.group === id;
+      state.group = closing ? null : id;
+      render();
+      if (state.group) document.getElementById("panel-title").focus();
+      else {
+        const back = document.querySelector('[data-nav="' + id + '"]');
+        if (back) back.focus();
+      }
+    }
+
+    function selectItem(id) {
+      const item = findItem(id);
+      if (!item) return;
+      state.item = id;
+      state.page = item.page;
+      render();
+      const again = document.querySelector('#panel [data-item="' + id + '"]');
+      if (again) again.focus();
+    }
+
+    document.getElementById("rail").addEventListener("click", (event) => {
+      const button = event.target.closest("button[data-nav]");
+      if (button) openRail(button.dataset.nav);
+    });
+    document.getElementById("panel").addEventListener("click", (event) => {
+      const button = event.target.closest("button[data-item]");
+      if (button) selectItem(button.dataset.item);
+    });
+    document.getElementById("panel-close").addEventListener("click", () => {
+      const id = state.group;
+      state.group = null;
+      render();
+      const back = document.querySelector('[data-nav="' + id + '"]');
+      if (back) back.focus();
+    });
+    document.getElementById("profile-btn").addEventListener("click", () => {
+      const menu = document.getElementById("profile-menu");
+      const open = menu.hidden;
+      menu.hidden = !open;
+      document.getElementById("profile-btn").setAttribute("aria-expanded", String(open));
+    });
+    document.getElementById("theme").addEventListener("click", () => {
+      const dark = document.documentElement.classList.toggle("dark");
+      const button = document.getElementById("theme");
+      button.setAttribute("aria-pressed", String(dark));
+      button.textContent = dark ? "On" : "Off";
+    });
+    document.getElementById("change-password").addEventListener("click", () => {
+      document.getElementById("profile-menu").hidden = true;
+      document.getElementById("profile-btn").setAttribute("aria-expanded", "false");
+      document.getElementById("main").innerHTML = shell("Change your password", "The console opens this gate before the app when a password must be changed. It is not a nav item.", '<div class="card pad"><p style="margin:0;color:var(--muted)">Demo only. The password was not changed.</p></div>');
+    });
+    document.getElementById("logout").addEventListener("click", () => {
+      document.getElementById("profile-menu").hidden = true;
+      document.getElementById("main").innerHTML = shell("Sign out", "This ends the session in the console.", '<div class="card pad"><p style="margin:0;color:var(--muted)">Demo only. You are still on this page.</p></div>');
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape") return;
+      if (state.group) document.getElementById("panel-close").click();
+      const menu = document.getElementById("profile-menu");
+      if (!menu.hidden) {
+        menu.hidden = true;
+        document.getElementById("profile-btn").setAttribute("aria-expanded", "false");
+      }
+    });
+
+    render();
+  </script>
+</body>
+</html>

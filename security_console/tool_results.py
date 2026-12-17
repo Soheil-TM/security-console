@@ -154,6 +154,53 @@ def _tools_from_findings(findings: object) -> set[str]:
     return found
 
 
+def retry_tools(
+    scan: dict[str, Any] | None,
+    permitted: list[str],
+) -> list[str] | None:
+    """Tools to queue when the user asked to rerun only what failed.
+
+    ``None`` means the last finished scan already passed, so skip it.
+    A list is the failed subset when some tools passed, and the full
+    permitted set when this is the first scan or every tool failed.
+    """
+
+    allowed: list[str] = []
+    for tool in permitted:
+        name = str(tool or "").strip().lower()
+        if name in _LABELS and name not in allowed:
+            allowed.append(name)
+    if not allowed:
+        return None
+    if scan is None:
+        return allowed
+    status = str(scan.get("status") or "").strip().lower()
+    if status in {"queued", "running"}:
+        return None
+    rows = normalize_tool_results(
+        list(scan.get("tools") or allowed),
+        scan.get("tool_results"),
+        str(scan.get("error") or ""),
+        None,
+        status,
+    )
+    failed = {
+        str(row.get("tool") or "")
+        for row in rows
+        if row.get("status") == "failed" and row.get("tool") in allowed
+    }
+    ok = {
+        str(row.get("tool") or "")
+        for row in rows
+        if row.get("status") == "ok" and row.get("tool") in allowed
+    }
+    if ok and not failed:
+        return None
+    if failed and ok:
+        return [tool for tool in allowed if tool in failed]
+    return allowed
+
+
 def _failed_tools_from_error(error: str) -> dict[str, str]:
     """Parse lines like ``Checkov: timed out`` from the scan error field."""
 

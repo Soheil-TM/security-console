@@ -145,7 +145,7 @@ def test_sonar_receives_only_its_own_token(monkeypatch: pytest.MonkeyPatch) -> N
         "-Dsonar.scanner.proxyPassword=",
         "-Dsonar.scanner.javaOpts=-Xmx384m",
         "-Dsonar.exclusions=**/node_modules/**,**/dist/**,**/.git/**,**/vendor/**,**/coverage/**",
-        "-Dsonar.javascript.node.maxspace=2048",
+        "-Dsonar.javascript.node.maxspace=768",
         "-Dsonar.sca.disabled=true",
         "-Dsonar.scanner.truststorePath=/tmp/sonar-truststore",
         "-Dsonar.scanner.truststorePassword=changeit",

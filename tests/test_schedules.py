@@ -261,6 +261,14 @@ def test_run_now_enqueues_all_targets(schedule_client: FlaskClient) -> None:
 
 
 @pytestmark_db
+def test_strict_tools_do_not_invent_a_scanner() -> None:
+    assert tools_for_target("image", ["semgrep"]) == ["trivy"]
+    assert tools_for_target("image", ["semgrep"], strict=True) == []
+    assert tools_for_target("repo", ["trivy"], strict=True) == []
+    assert tools_for_target("repo", ["semgrep", "trivy"], strict=True) == ["semgrep"]
+
+
+@pytestmark_db
 def test_enqueue_skips_busy_and_respects_queue_cap() -> None:
     prepare_database()
     reset_scan_table()

@@ -11,8 +11,15 @@ from security_console import db
 
 log = logging.getLogger("security_console")
 
-QUEUE_CAP = 20
+# One scan runs at a time. The cap is how many may wait, so a group or a
+# burst of requests is queued instead of rejected.
+QUEUE_CAP = 100
 _POLL_SECONDS = 1.5
+OUTAGE_BACKOFF_SECONDS = 20
+MAX_OUTAGE_REQUEUE = 8
+OUTAGE_REASONS = frozenset(
+    {"scanner_unavailable", "scanner_busy", "scanner_lost"}
+)
 _stop = threading.Event()
 _thread: threading.Thread | None = None
 
@@ -53,7 +60,10 @@ def start_dispatcher(run_scan: Callable[[str], None]) -> None:
                 if claimed is None:
                     _stop.wait(_POLL_SECONDS)
                     continue
-                run_scan(str(claimed["id"]))
+                deferred = run_scan(str(claimed["id"])) == "deferred"
+                if deferred:
+                    log.warning("scanner outage; waiting before the next claim")
+                    _stop.wait(OUTAGE_BACKOFF_SECONDS)
             except Exception:
                 log.exception("scan queue dispatcher failed")
                 _stop.wait(_POLL_SECONDS)
@@ -101,3 +111,38 @@ def attach_queue_position(
     shown = dict(item)
     shown["queue_position"] = position
     return shown
+
+
+def outage_attempts(item: dict[str, Any]) -> int:
+    """How many times this scan was put back because the scanner was down."""
+
+    meta = item.get("ci_meta")
+    if not isinstance(meta, dict):
+        return 0
+    try:
+        return max(0, int(meta.get("queue_attempts") or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def should_requeue_outage(item: dict[str, Any], reason: str) -> bool:
+    """Return whether a scanner blip should wait instead of failing the scan."""
+
+    if reason not in OUTAGE_REASONS:
+        return False
+    return outage_attempts(item) < MAX_OUTAGE_REQUEUE
+
+
+def requeue_after_outage(item: dict[str, Any]) -> None:
+    """Put a claimed scan back to queued and count the outage."""
+
+    meta = item.get("ci_meta")
+    copied = dict(meta) if isinstance(meta, dict) else {}
+    copied["queue_attempts"] = outage_attempts(item) + 1
+    item["ci_meta"] = copied
+    item["status"] = "queued"
+    item["phase"] = ""
+    item["error"] = ""
+    item["failure_reason"] = ""
+    item["finished_at"] = ""
+    item["started_at"] = ""

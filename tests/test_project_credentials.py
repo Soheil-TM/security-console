@@ -20,7 +20,10 @@ def test_scoped_gitlab_connection(monkeypatch):
         "clone_token": "scoped", "clone_style": "basic"
     }
     for other in [repo + "/nested", base + "/team/app-next.git"]:
-        assert integrations.credentials_for({"repo": other}) == {"clone_token": "default"}
+        assert integrations.credentials_for({"repo": other}) == {
+            "clone_token": "default",
+            "clone_style": "basic",
+        }
     project.clear()
     assert ci.find_gitlab_integration(base, 1) == default
     saved.remove(default)

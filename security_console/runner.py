@@ -404,6 +404,8 @@ def _classify_sonar_error(detail: str) -> str:
         "outofmemory" in lowered
         or "java heap space" in lowered
         or "cannot allocate memory" in lowered
+        or "bridge server is unresponsive" in lowered
+        or "not enough memory" in lowered
     ):
         prefix = "SonarQube out of memory: "
     elif "elasticsearch" in lowered or "fshealth" in lowered:

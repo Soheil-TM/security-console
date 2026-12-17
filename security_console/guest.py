@@ -123,9 +123,7 @@ def _repo_secrets(body: dict[str, Any], repo: str) -> tuple[dict[str, str], str]
     token, error = _token(body.get("token"), 256)
     if error or not token:
         return {}, error
-    host = (urlparse(repo).hostname or "").lower()
-    style = "basic" if host in {"github.com", "www.github.com"} else "header"
-    return {"clone_token": token, "clone_style": style}, ""
+    return {"clone_token": token, "clone_style": "basic"}, ""
 
 
 def _registry_secrets(body: dict[str, Any]) -> tuple[dict[str, str], str]:

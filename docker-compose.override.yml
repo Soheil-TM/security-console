@@ -20,5 +20,13 @@ services:
     volumes:
       - /home/402iti002/.cursor:/host-cursor
       - ./app.py:/app/app.py:ro
+      - ./security_console/integrations.py:/app/security_console/integrations.py:ro
+      - ./security_console/guest.py:/app/security_console/guest.py:ro
+      - ./security_console/groups.py:/app/security_console/groups.py:ro
+      - ./security_console/schedules.py:/app/security_console/schedules.py:ro
+      - ./security_console/queue.py:/app/security_console/queue.py:ro
+      - ./security_console/dispatch.py:/app/security_console/dispatch.py:ro
+      - ./security_console/db.py:/app/security_console/db.py:ro
+      - ./security_console/tool_results.py:/app/security_console/tool_results.py:ro
       - ./templates/index.html:/app/templates/index.html:ro
       - ./entrypoint.sh:/app/entrypoint.sh:ro

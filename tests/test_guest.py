@@ -76,7 +76,7 @@ def test_local_image_ids_are_not_accepted() -> None:
     assert fields is None
 
 
-def test_a_github_token_uses_basic_auth_and_gitlab_uses_the_header() -> None:
+def test_a_repository_token_uses_basic_auth() -> None:
     _fields, github, _error = parse_guest_scan(
         {
             "target": "repo",
@@ -95,7 +95,7 @@ def test_a_github_token_uses_basic_auth_and_gitlab_uses_the_header() -> None:
     )
 
     assert github == {"clone_token": "ghp_secret", "clone_style": "basic"}
-    assert gitlab == {"clone_token": "glpat-secret", "clone_style": "header"}
+    assert gitlab == {"clone_token": "glpat-secret", "clone_style": "basic"}
 
 
 def test_registry_credentials_come_in_pairs() -> None:

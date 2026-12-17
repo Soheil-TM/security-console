@@ -1187,6 +1187,52 @@ def list_ci_reuse_candidates(project_id: int, recent_hours: int) -> list[dict[st
     return [scan_from_row(dict(row)) for row in rows]
 
 
+def latest_finished_for_projects(project_ids: list[int]) -> list[dict[str, Any]]:
+    """Newest done or failed scan for each project target. Findings stay in the database."""
+
+    ids = [int(item) for item in project_ids]
+    if not ids:
+        return []
+    with connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT DISTINCT ON (project_id, target, repo, image)
+                id, project_id, target, repo, image, tools, tool_results,
+                status, error, failure_reason
+            FROM scans
+            WHERE project_id = ANY(%s)
+              AND status IN ('done', 'failed')
+            ORDER BY project_id, target, repo, image, created_at DESC
+            """,
+            (ids,),
+        ).fetchall()
+        conn.commit()
+    found: list[dict[str, Any]] = []
+    for row in rows:
+        item = dict(row)
+        tools = item.get("tools") or []
+        if isinstance(tools, str):
+            tools = json.loads(tools)
+        results = item.get("tool_results") or []
+        if isinstance(results, str):
+            results = json.loads(results)
+        found.append(
+            {
+                "id": str(item.get("id") or ""),
+                "project_id": int(item["project_id"]),
+                "target": str(item.get("target") or ""),
+                "repo": str(item.get("repo") or ""),
+                "image": str(item.get("image") or ""),
+                "tools": list(tools) if isinstance(tools, list) else [],
+                "tool_results": list(results) if isinstance(results, list) else [],
+                "status": str(item.get("status") or ""),
+                "error": str(item.get("error") or ""),
+                "failure_reason": str(item.get("failure_reason") or ""),
+            }
+        )
+    return found
+
+
 def get_scan_row(scan_id: str) -> dict[str, Any] | None:
     """Return one scan, or None."""
 

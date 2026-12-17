@@ -66,6 +66,9 @@ from security_console.queue import (
     QUEUE_CAP,
     attach_queue_position,
     bind_store,
+    outage_attempts,
+    requeue_after_outage,
+    should_requeue_outage,
     start_dispatcher,
 )
 from security_console.repos import normalize_commit_sha, valid_repo
@@ -181,6 +184,26 @@ def _apply_scan_outcome(scan_id: str, outcome: dict[str, Any]) -> None:
         save_scan(current)
 
 
+def _requeue_if_outage(scan_id: str, reason: str) -> bool:
+    """Put the scan back on the queue when the worker blipped. False if it should fail."""
+
+    with lock:
+        current = scans.get(scan_id)
+        if current is None or current.get("status") != "running":
+            return False
+        if not should_requeue_outage(current, reason):
+            return False
+        requeue_after_outage(current)
+        save_scan(current)
+        app.logger.warning(
+            "scan requeued after scanner outage id=%s attempt=%s reason=%s",
+            scan_id,
+            outage_attempts(current),
+            reason,
+        )
+        return True
+
+
 def _fail_running_scan(scan_id: str, message: str) -> None:
     with lock:
         current = scans.get(scan_id)
@@ -247,10 +270,12 @@ def _resume_one_scan(scan_id: str) -> None:
         payload = probe_remote_job(scan_id)
     except Exception:
         app.logger.exception("reattach probe failed id=%s", scan_id)
-        _fail_running_scan(scan_id, "The scanner is unavailable.")
+        if not _requeue_if_outage(scan_id, "scanner_unavailable"):
+            _fail_running_scan(scan_id, "The scanner is unavailable.")
         return
     if payload is None:
-        _fail_running_scan(scan_id, WORKER_GONE_ERROR)
+        if not _requeue_if_outage(scan_id, "scanner_lost"):
+            _fail_running_scan(scan_id, WORKER_GONE_ERROR)
         return
     status = str(payload.get("status") or "")
     if status in {"done", "failed"}:
@@ -273,7 +298,13 @@ def _resume_one_scan(scan_id: str) -> None:
     except Exception as exc:
         text = str(exc).strip() or type(exc).__name__
         app.logger.error("reattach poll failed id=%s err=%s", scan_id, type(exc).__name__)
-        _fail_running_scan(scan_id, text[-2000:])
+        reason = ""
+        if text == "The scanner is unavailable.":
+            reason = "scanner_unavailable"
+        elif text == WORKER_GONE_ERROR:
+            reason = "scanner_lost"
+        if not reason or not _requeue_if_outage(scan_id, reason):
+            _fail_running_scan(scan_id, text[-2000:])
         return
     _apply_scan_outcome(scan_id, outcome)
 
@@ -424,6 +455,8 @@ def execute_scan(scan_id: str) -> None:
             on_phase,
             on_update,
         )
+        if _requeue_if_outage(scan_id, str(outcome.get("failure_reason") or "")):
+            return "deferred"
         with lock:
             current = scans.get(scan_id)
             if current is None:
@@ -483,6 +516,15 @@ def execute_scan(scan_id: str) -> None:
         for value in locals().get("secrets", {}).values():
             if value and value in text:
                 text = text.replace(value, "***")
+        reason = ""
+        if text == "The scanner is unavailable.":
+            reason = "scanner_unavailable"
+        elif text == "The scanner is busy.":
+            reason = "scanner_busy"
+        elif text == WORKER_GONE_ERROR:
+            reason = "scanner_lost"
+        if reason and _requeue_if_outage(scan_id, reason):
+            return "deferred"
         with lock:
             current = scans.get(scan_id)
             if current is None:

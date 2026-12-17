@@ -162,7 +162,7 @@ def test_credentials_for_github_sets_basic_clone_style(
     assert found["clone_style"] == "basic"
 
 
-def test_credentials_for_gitlab_omits_basic_clone_style(
+def test_credentials_for_gitlab_sets_basic_clone_style(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
@@ -186,7 +186,7 @@ def test_credentials_for_gitlab_omits_basic_clone_style(
     )
 
     assert found["clone_token"] == "glpat-secret-token"
-    assert "clone_style" not in found
+    assert found["clone_style"] == "basic"
 
 
 def test_an_image_name_is_prefixed_with_the_registry() -> None:

@@ -58,6 +58,13 @@ def dispatch_scan(
         return execute_job(approved, on_phase)
     except JobError as exc:
         return _failed(str(exc))
+    except ScannerDeferred as exc:
+        log.error("scan deferred: %s", exc.reason)
+        failed = _failed(
+            _OUTAGE_MESSAGE.get(exc.reason, "The scanner is unavailable.")
+        )
+        failed["failure_reason"] = exc.reason
+        return failed
     except Exception as exc:
         log.error("scan failed: %s", type(exc).__name__)
         return _failed(str(exc) or type(exc).__name__)
@@ -111,6 +118,7 @@ def poll_remote_job(
     started = time.monotonic()
     deadline = started + limit
     last_phase = ""
+    outage_tries = 0
     while True:
         if time.monotonic() > deadline:
             partial = _partial_on_timeout(scan_id, last_phase)
@@ -119,8 +127,15 @@ def poll_remote_job(
             raise RuntimeError("The scan timed out.")
         try:
             payload = _request("GET", "/v1/jobs/" + scan_id, None, timeout=30)
+        except ScannerDeferred as exc:
+            if exc.reason != "scanner_unavailable" or outage_tries >= POLL_OUTAGE_TRIES:
+                raise
+            outage_tries += 1
+            _pause_for_outage()
+            continue
         except JobGone as exc:
-            raise RuntimeError("The scanner no longer has this scan.") from exc
+            raise ScannerDeferred("scanner_lost") from exc
+        outage_tries = 0
         if not isinstance(payload, dict):
             raise RuntimeError("The scanner returned an unexpected result.")
         phase = payload.get("phase") or ""
@@ -156,6 +171,28 @@ class JobGone(RuntimeError):
     """The scanner worker has no record of this scan id."""
 
 
+class ScannerDeferred(RuntimeError):
+    """The worker did not run this job. Put the scan back on the queue."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+_OUTAGE_MESSAGE = {
+    "scanner_unavailable": "The scanner is unavailable.",
+    "scanner_busy": "The scanner is busy.",
+    "scanner_lost": "The scanner no longer has this scan.",
+}
+POLL_OUTAGE_TRIES = 12
+
+
+def _pause_for_outage() -> None:
+    """Wait between polls while the worker is briefly unreachable."""
+
+    time.sleep(2)
+
+
 def _request(method: str, path: str, body: dict[str, Any] | None, timeout: int) -> Any:
     token = scanner_token()
     if len(token) < 16:
@@ -180,11 +217,15 @@ def _request(method: str, path: str, body: dict[str, Any] | None, timeout: int) 
             raise JobGone(
                 f"The scanner rejected the scan ({exc.code}). {detail}"
             ) from exc
+        if exc.code == 409:
+            raise ScannerDeferred("scanner_busy") from exc
+        if exc.code in {502, 503, 504}:
+            raise ScannerDeferred("scanner_unavailable") from exc
         raise RuntimeError(
             f"The scanner rejected the scan ({exc.code}). {detail}"
         ) from exc
     except urllib.error.URLError as exc:
-        raise RuntimeError("The scanner is unavailable.") from exc
+        raise ScannerDeferred("scanner_unavailable") from exc
     if not raw:
         return {}
     return json.loads(raw)

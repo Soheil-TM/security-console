@@ -117,14 +117,27 @@ def parse_schedule_body(body: Any) -> tuple[dict[str, Any] | None, str]:
     }, ""
 
 
-def tools_for_target(kind: str, tools: list[str]) -> list[str]:
-    """Return the tools that apply to one target kind."""
+def tools_for_target(
+    kind: str,
+    tools: list[str],
+    *,
+    strict: bool = False,
+) -> list[str]:
+    """Return the tools that apply to one target kind.
+
+    ``strict`` keeps only tools the caller actually allowed. The schedule
+    path still fills in the usual scanner when a list is empty.
+    """
 
     if kind == "image":
         chosen = [tool for tool in tools if tool == "trivy"]
-        return chosen or ["trivy"]
+        if chosen:
+            return chosen
+        return [] if strict else ["trivy"]
     chosen = [tool for tool in tools if tool in {"semgrep", "checkov", "sonar"}]
-    return chosen or ["semgrep", "checkov", "sonar"]
+    if chosen:
+        return chosen
+    return [] if strict else ["semgrep", "checkov", "sonar"]
 
 
 def enqueue_project_targets(
@@ -132,6 +145,9 @@ def enqueue_project_targets(
     tools: list[str],
     *,
     advance_last_enqueued: bool = True,
+    owner: str = "schedule",
+    priority: int = -1,
+    strict_tools: bool = False,
 ) -> dict[str, Any]:
     """Queue one scan per project target. Respects QUEUE_CAP and busy skips.
 
@@ -191,8 +207,12 @@ def enqueue_project_targets(
                 queue_full = True
                 break
 
-            scan_tools = tools_for_target(kind, tools)
+            scan_tools = tools_for_target(kind, tools, strict=strict_tools)
+            if not scan_tools:
+                skipped += 1
+                continue
             scan_id = uuid.uuid4().hex[:12]
+            who = str(owner or "schedule").replace("\n", " ").replace("\r", "")[:80]
             item = {
                 "id": scan_id,
                 "target": kind,
@@ -206,11 +226,11 @@ def enqueue_project_targets(
                 "error": "",
                 "created_at": _utcnow(),
                 "finished_at": "",
-                "owner": "schedule",
+                "owner": who or "schedule",
                 "requested_sha": "",
                 "commit_sha": "",
                 "failure_reason": "",
-                "priority": -1,
+                "priority": int(priority),
                 "project_id": project_id,
                 "project_slug": project_slug,
                 "project_name": project_name,

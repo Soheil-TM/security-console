@@ -68,3 +68,55 @@ def test_remote_scan_sends_the_job_and_not_a_docker_spec(
     assert result["status"] == "done"
     assert phases == ["Trivy"]
     assert "docker.sock" not in json.dumps(captured["body"])
+
+
+def test_scanner_outage_can_be_requeued(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SCANNER_URL", "http://scanner:8092")
+    monkeypatch.delenv("SCANNER_TOKEN_FILE", raising=False)
+    monkeypatch.setenv("SCANNER_TOKEN", "scanner-token-value-24")
+
+    def fake_open(_request: Any, timeout: int = 0) -> _Body:
+        raise urllib.error.URLError("down")
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_open)
+    result = dispatch.dispatch_scan(
+        {
+            "id": "abc123def456",
+            "target": "image",
+            "image": "nginx:1.27",
+            "tools": ["trivy"],
+        }
+    )
+    assert result["status"] == "failed"
+    assert result["failure_reason"] == "scanner_unavailable"
+    assert result["error"] == "The scanner is unavailable."
+
+
+def test_poll_retries_a_short_outage(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SCANNER_URL", "http://scanner:8092")
+    monkeypatch.delenv("SCANNER_TOKEN_FILE", raising=False)
+    monkeypatch.setenv("SCANNER_TOKEN", "scanner-token-value-24")
+    monkeypatch.setattr(dispatch, "_pause_for_outage", lambda: None)
+    calls = {"n": 0}
+
+    def fake_open(request: Any, timeout: int = 0) -> _Body:
+        calls["n"] += 1
+        if request.data:
+            return _Body(b'{"id":"abc123def456"}')
+        if calls["n"] == 2:
+            raise urllib.error.URLError("down")
+        return _Body(
+            b'{"status":"done","phase":"Trivy","findings":[],"sonar":null,"error":""}'
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_open)
+    result = dispatch.dispatch_scan(
+        {
+            "id": "abc123def456",
+            "target": "image",
+            "image": "nginx:1.27",
+            "tools": ["trivy"],
+        }
+    )
+    assert result["status"] == "done"
+    assert calls["n"] == 3

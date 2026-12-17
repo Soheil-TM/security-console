@@ -28,5 +28,10 @@ services:
       - ./security_console/dispatch.py:/app/security_console/dispatch.py:ro
       - ./security_console/db.py:/app/security_console/db.py:ro
       - ./security_console/tool_results.py:/app/security_console/tool_results.py:ro
+      - ./security_console/access.py:/app/security_console/access.py:ro
+      - ./security_console/risk.py:/app/security_console/risk.py:ro
+      - ./security_console/classify.py:/app/security_console/classify.py:ro
+      - ./security_console/investigate.py:/app/security_console/investigate.py:ro
+      - ./tests:/app/tests:ro
       - ./templates/index.html:/app/templates/index.html:ro
       - ./entrypoint.sh:/app/entrypoint.sh:ro

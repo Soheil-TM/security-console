@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from unittest.mock import patch
 
 from security_console.access import (
     can_start_scan,
@@ -14,6 +15,7 @@ from security_console.access import (
     severity_bucket,
     tools_cover,
 )
+from security_console.risk import finding_key, is_suppressed
 
 
 def test_viewer_cannot_start_and_sees_allowed_tools_from_any_owner() -> None:
@@ -122,6 +124,75 @@ def test_expand_sonar_findings_issues_and_hotspots() -> None:
     assert rows[1]["security_review"] is True
     assert severity_bucket(rows[0]["severity"]) == "high"
     assert severity_bucket(rows[1]["severity"]) == "high"
+
+
+def test_is_suppressed_only_false_positive() -> None:
+    assert is_suppressed("false_positive") is True
+    assert is_suppressed("accepted_risk") is False
+    assert is_suppressed("resolved") is False
+    assert is_suppressed("") is False
+    assert is_suppressed(None) is False
+
+
+def test_present_scan_marks_false_positive_as_suppressed() -> None:
+    admin = {
+        "role": "admin",
+        "username": "admin",
+        "capabilities": {"projects.manage_all": True},
+    }
+    fp_row = {
+        "tool": "semgrep",
+        "severity": "ERROR",
+        "check": "rule.fp",
+        "path": "app.py",
+        "line": 10,
+        "message": "noise",
+    }
+    open_row = {
+        "tool": "semgrep",
+        "severity": "HIGH",
+        "check": "rule.open",
+        "path": "b.py",
+        "line": 2,
+        "message": "real",
+    }
+    scan = {
+        "id": "s-fp",
+        "repo": "https://example.com/a.git",
+        "owner": "admin",
+        "tools": ["semgrep"],
+        "status": "done",
+        "project_slug": "demo-proj",
+        "project_id": 1,
+        "findings": [fp_row, open_row],
+        "created_at": "2026-12-17 12:00:00 UTC",
+    }
+    fp_key = finding_key(fp_row)
+    with patch(
+        "security_console.db.list_dispositions",
+        return_value={
+            fp_key: {
+                "finding_key": fp_key,
+                "status": "false_positive",
+                "reason": "scanner noise",
+            }
+        },
+    ), patch(
+        "security_console.classify.load_class_overrides",
+        return_value={},
+    ):
+        shown = present_scan(admin, scan, summary=False)
+    assert shown is not None
+    assert shown["finding_count"] == 2
+    assert shown["suppressed_count"] == 1
+    assert shown["active_finding_count"] == 1
+    assert shown["severity"]["critical"] + shown["severity"]["high"] == 2
+    assert shown["active_severity"]["high"] == 1
+    assert shown["active_severity"]["critical"] == 0
+    by_check = {row["check"]: row for row in shown["findings"]}
+    assert by_check["rule.fp"]["suppressed"] is True
+    assert by_check["rule.fp"]["disposition_status"] == "false_positive"
+    assert by_check["rule.open"]["suppressed"] is False
 
 
 def test_present_scan_includes_started_at() -> None:

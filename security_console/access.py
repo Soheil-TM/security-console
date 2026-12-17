@@ -291,6 +291,36 @@ def present_scan(
             class_overrides_available = False
             overrides = None
     findings = enrich_findings(findings, overrides=overrides)
+    # Annotate project findings with disposition/suppression for Report UI.
+    # Lazy imports avoid a module cycle with security_console.risk.
+    from security_console.risk import finding_key, is_suppressed
+
+    dispositions: dict[str, dict[str, Any]] = {}
+    if project:
+        try:
+            from security_console import db
+
+            dispositions = db.list_dispositions(project)
+        except Exception:
+            import logging
+
+            logging.getLogger("security_console").error(
+                "dispositions unavailable for present_scan project=%s", project
+            )
+            dispositions = {}
+    annotated: list[dict[str, Any]] = []
+    active: list[dict[str, Any]] = []
+    for row in findings:
+        key = finding_key(row)
+        status = str((dispositions.get(key) or {}).get("status") or "")
+        copy = dict(row)
+        copy["finding_key"] = key
+        copy["disposition_status"] = status
+        copy["suppressed"] = bool(project) and is_suppressed(status)
+        annotated.append(copy)
+        if not copy["suppressed"]:
+            active.append(copy)
+    findings = annotated
     tools = [tool for tool in scan.get("tools") or [] if allowed.get(tool)]
     shown: dict[str, Any] = {
         "id": scan.get("id"),
@@ -310,6 +340,9 @@ def present_scan(
         "finished_at": scan.get("finished_at") or "",
         "finding_count": len(findings),
         "severity": severity_counts(findings),
+        "active_finding_count": len(active),
+        "suppressed_count": len(findings) - len(active),
+        "active_severity": severity_counts(active),
         "tool_results": [
             row
             for row in normalize_tool_results(

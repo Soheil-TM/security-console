@@ -442,12 +442,234 @@
       font-size: 13px;
     }
     .inv-chip b { margin-right: 4px; }
-    .inv-table { width: 100%; border-collapse: collapse; direction: ltr; font-size: 13px; }
+    .inv-table-shell {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      overflow: auto;
+      max-height: min(70vh, 720px);
+      background: var(--card);
+    }
+    html.dark .inv-table-shell { background: #1a2838; }
+    .inv-table {
+      width: 100%;
+      min-width: 980px;
+      border-collapse: separate;
+      border-spacing: 0;
+      table-layout: fixed;
+      direction: ltr;
+      font-size: 13px;
+    }
     .inv-table th, .inv-table td {
       text-align: left;
-      padding: 8px 6px;
+      padding: 10px 12px;
       border-bottom: 1px solid var(--line);
-      vertical-align: top;
+      vertical-align: middle;
+    }
+    .inv-table thead th {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      background: #f3f6f9;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: .04em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    html.dark .inv-table thead th {
+      background: #152232;
+      color: #9aafc3;
+    }
+    .inv-table tbody tr:hover td { background: #eef4f8; }
+    html.dark .inv-table tbody tr:hover td { background: #243648; }
+    .inv-table tbody tr.inv-hot td.inv-check {
+      box-shadow: inset 3px 0 0 #dc2626;
+    }
+    html.dark .inv-table tbody tr.inv-hot td.inv-check {
+      box-shadow: inset 3px 0 0 #f87171;
+    }
+    .inv-table .col-sev { width: 108px; }
+    .inv-table .col-tool { width: 108px; }
+    .inv-table .col-class { width: 128px; }
+    .inv-table .col-status { width: 148px; }
+    .inv-table .col-assigned { width: 120px; }
+    .inv-table .col-notes { width: 200px; }
+    .inv-table .finding-title { font-weight: 650; color: var(--ink); word-break: break-word; }
+    .inv-table .finding-path {
+      margin-top: 3px;
+      color: var(--muted);
+      font-size: 12px;
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    }
+    html.dark .inv-table .finding-path { color: #9aafc3; }
+    .inv-table .tool-cell { color: var(--muted); font-weight: 600; font-size: 12px; }
+    html.dark .inv-table .tool-cell { color: #9aafc3; }
+    .inv-table .pill,
+    .inv-table .disp-badge,
+    .inv-table .class-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      max-width: 100%;
+      min-width: 0;
+      height: auto;
+      padding: 3px 9px;
+      border-radius: 999px;
+      border: 1px solid;
+      font-size: 12px;
+      font-weight: 700;
+      line-height: 1.3;
+      white-space: nowrap;
+      color: inherit;
+      background: transparent;
+    }
+    .inv-table .pill::before,
+    .inv-table .disp-badge::before,
+    .inv-table .class-badge::before {
+      content: "";
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex: 0 0 auto;
+      background: currentColor;
+    }
+    .inv-table .pill.critical,
+    .inv-table .pill.high {
+      border-color: #dc2626;
+      color: #991b1b;
+      background: #fef2f2;
+    }
+    .inv-table .pill.medium {
+      border-color: #d97706;
+      color: #92400e;
+      background: #fffbeb;
+    }
+    .inv-table .pill.low,
+    .inv-table .pill.info {
+      border-color: #94a3b8;
+      color: #475569;
+      background: #f8fafc;
+    }
+    html.dark .inv-table .pill.critical,
+    html.dark .inv-table .pill.high {
+      border-color: #f87171;
+      color: #fecaca;
+      background: rgba(127, 29, 29, 0.35);
+    }
+    html.dark .inv-table .pill.medium {
+      border-color: #fbbf24;
+      color: #fde68a;
+      background: rgba(120, 53, 15, 0.35);
+    }
+    html.dark .inv-table .pill.low,
+    html.dark .inv-table .pill.info {
+      border-color: #94a3b8;
+      color: #cbd5e1;
+      background: rgba(51, 65, 85, 0.35);
+    }
+    .inv-table .disp-badge.false_positive {
+      border-color: #059669;
+      color: #065f46;
+      background: #ecfdf5;
+    }
+    .inv-table .disp-badge.true_positive {
+      border-color: #dc2626;
+      color: #991b1b;
+      background: #fef2f2;
+    }
+    .inv-table .disp-badge.needs_review,
+    .inv-table .disp-badge.undecided {
+      border-color: #94a3b8;
+      color: #475569;
+      background: #f8fafc;
+    }
+    .inv-table .disp-badge.risk_proposed {
+      border-color: #0284c7;
+      color: #075985;
+      background: #f0f9ff;
+    }
+    .inv-table .disp-badge.accepted_risk {
+      border-color: #d97706;
+      color: #92400e;
+      background: #fffbeb;
+    }
+    .inv-table .disp-badge.resolved {
+      border-color: #2563eb;
+      color: #1d4ed8;
+      background: #eff6ff;
+    }
+    html.dark .inv-table .disp-badge.false_positive {
+      border-color: #34d399;
+      color: #a7f3d0;
+      background: rgba(6, 78, 59, 0.35);
+    }
+    html.dark .inv-table .disp-badge.true_positive {
+      border-color: #f87171;
+      color: #fecaca;
+      background: rgba(127, 29, 29, 0.35);
+    }
+    html.dark .inv-table .disp-badge.needs_review,
+    html.dark .inv-table .disp-badge.undecided {
+      border-color: #94a3b8;
+      color: #cbd5e1;
+      background: rgba(51, 65, 85, 0.35);
+    }
+    html.dark .inv-table .disp-badge.risk_proposed {
+      border-color: #38bdf8;
+      color: #bae6fd;
+      background: rgba(12, 74, 110, 0.35);
+    }
+    html.dark .inv-table .disp-badge.accepted_risk {
+      border-color: #fbbf24;
+      color: #fde68a;
+      background: rgba(120, 53, 15, 0.35);
+    }
+    html.dark .inv-table .disp-badge.resolved {
+      border-color: #60a5fa;
+      color: #93c5fd;
+      background: rgba(30, 58, 95, 0.45);
+    }
+    .inv-table .class-badge.security {
+      border-color: #e11d48;
+      color: #9f1239;
+      background: #fff1f2;
+    }
+    .inv-table .class-badge.quality {
+      border-color: #0284c7;
+      color: #075985;
+      background: #f0f9ff;
+    }
+    .inv-table .class-badge.operational {
+      border-color: #059669;
+      color: #065f46;
+      background: #ecfdf5;
+    }
+    .inv-table .class-badge.manual {
+      border-color: #94a3b8;
+      color: #475569;
+      background: #f8fafc;
+      margin-left: 4px;
+    }
+    html.dark .inv-table .class-badge.security {
+      border-color: #fb7185;
+      color: #fecdd3;
+      background: rgba(136, 19, 55, 0.28);
+    }
+    html.dark .inv-table .class-badge.quality {
+      border-color: #38bdf8;
+      color: #bae6fd;
+      background: rgba(12, 74, 110, 0.35);
+    }
+    html.dark .inv-table .class-badge.operational {
+      border-color: #34d399;
+      color: #a7f3d0;
+      background: rgba(6, 78, 59, 0.35);
+    }
+    html.dark .inv-table .class-badge.manual {
+      border-color: #94a3b8;
+      color: #e2e8f0;
+      background: rgba(51, 65, 85, 0.45);
     }
     .inv-table th.inv-check,
     .inv-table td.inv-check {
@@ -497,23 +719,29 @@
     .inv-table thead button.sort {
       display: inline-flex;
       align-items: center;
-      gap: 4px;
+      gap: 6px;
       border: 0;
       background: transparent;
       color: inherit;
       font: inherit;
       font-weight: 700;
+      letter-spacing: .04em;
+      text-transform: uppercase;
       cursor: pointer;
       padding: 0;
     }
     .inv-table thead button.sort .mark {
       font-size: 10px;
-      opacity: 0.7;
-      min-width: 10px;
+      opacity: 0.45;
+      min-width: 12px;
+      font-family: ui-sans-serif, system-ui, sans-serif;
     }
     .inv-table thead button.sort:hover { color: var(--teal); }
+    .inv-table thead button.sort.on { color: var(--ink); }
+    .inv-table thead button.sort.on .mark { opacity: 1; color: var(--teal); }
+    html.dark .inv-table thead button.sort.on .mark { color: #2dd4bf; }
     .inv-table th.inv-filter-col { white-space: nowrap; }
-    .inv-table thead button.sort.filtered .mark { color: var(--teal); }
+    .inv-table thead button.sort.filtered .mark { color: var(--teal); opacity: 1; }
     .inv-col-menu {
       position: fixed;
       z-index: 40;
@@ -979,6 +1207,207 @@
     .filter-seg {
       flex: 1 1 auto;
       flex-wrap: wrap;
+    }
+    .inv-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+    .inv-views {
+      display: inline-flex;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      overflow: hidden;
+      background: var(--bg);
+    }
+    .inv-views button {
+      border: 0;
+      background: transparent;
+      color: var(--ink);
+      padding: 8px 12px;
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .inv-views button + button { border-left: 1px solid var(--line); }
+    .inv-views button.on {
+      background: var(--teal);
+      color: #fff;
+    }
+    html.dark .inv-views button.on {
+      background: #2dd4bf;
+      color: #042f2e;
+    }
+    .inv-filter-wrap { position: relative; }
+    .inv-filter-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      height: 36px;
+      padding: 0 12px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--card);
+      color: var(--ink);
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    html.dark .inv-filter-btn { background: #152232; }
+    .inv-filter-btn:hover { border-color: var(--teal); }
+    .inv-filter-btn.active {
+      border-color: #2dd4bf;
+      box-shadow: inset 3px 0 0 #2dd4bf;
+    }
+    .inv-filter-btn .count {
+      min-width: 18px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: 999px;
+      background: var(--bg);
+      color: var(--muted);
+      font-size: 12px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .inv-filter-btn.active .count {
+      background: #ccfbf1;
+      color: var(--teal-2, #0f766e);
+    }
+    html.dark .inv-filter-btn.active .count {
+      background: #12343a;
+      color: #99f6e4;
+    }
+    .inv-filter-menu {
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0;
+      width: 260px;
+      z-index: 25;
+      background: var(--card);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 8px;
+      box-shadow: 0 10px 28px rgba(0,0,0,.28);
+    }
+    html.dark .inv-filter-menu {
+      background: #1a2838;
+      border-color: #3d5166;
+    }
+    .inv-filter-menu label {
+      display: flex;
+      gap: 8px;
+      align-items: flex-start;
+      padding: 7px 8px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    .inv-filter-menu label:hover { background: var(--bg); }
+    html.dark .inv-filter-menu label:hover { background: #243648; }
+    .inv-filter-menu small {
+      display: block;
+      color: var(--muted);
+      font-weight: 400;
+      font-size: 12px;
+    }
+    .inv-filter-menu .inv-filter-actions {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 4px 2px;
+      border-top: 1px solid var(--line);
+      margin-top: 6px;
+    }
+    .inv-filter-menu .inv-filter-actions button {
+      border: 0;
+      background: transparent;
+      color: var(--teal);
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+      padding: 4px 6px;
+    }
+    html.dark .inv-filter-menu .inv-filter-actions button { color: #5eead4; }
+    .inv-applied {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      min-height: 28px;
+      margin: 0 0 12px;
+    }
+    .inv-applied .result {
+      color: var(--muted);
+      font-weight: 600;
+      margin-right: 4px;
+    }
+    .inv-applied-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--bg);
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 4px 8px 4px 10px;
+      font-size: 13px;
+      color: var(--ink);
+    }
+    html.dark .inv-applied-chip {
+      background: #152232;
+      color: #e7eef6;
+    }
+    .inv-applied-chip b { font-weight: 700; }
+    .inv-applied-chip button {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 16px;
+      line-height: 1;
+      padding: 0 2px;
+    }
+    .inv-applied-chip button:hover { color: var(--ink); }
+    .inv-clear-filters {
+      border: 0;
+      background: transparent;
+      color: var(--teal);
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    html.dark .inv-clear-filters { color: #5eead4; }
+    .report-suppress-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+    .report-suppress-bar .meta { margin: 0; }
+    .report-suppress-toggle {
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: var(--bg);
+      color: var(--ink);
+      font: inherit;
+      font-weight: 700;
+      font-size: 13px;
+      padding: 6px 12px;
+      cursor: pointer;
+    }
+    .report-suppress-toggle.on {
+      border-color: #2dd4bf;
+      box-shadow: inset 3px 0 0 #2dd4bf;
+      background: #12343a;
+      color: #99f6e4;
+    }
+    html:not(.dark) .report-suppress-toggle.on {
+      background: #f0fdfa;
+      color: var(--teal-2, #0f766e);
+      box-shadow: inset 3px 0 0 var(--teal);
     }
     .inv-table .inv-submit {
       white-space: nowrap;
@@ -3358,6 +3787,7 @@
                 </div>
                 <div class="filter-row" id="report-severity-filters" hidden></div>
                 <div class="filter-row" id="report-class-filters" hidden></div>
+                <div class="filter-row" id="report-suppress-bar" hidden></div>
               </div>
               <div id="sonar-card"></div>
               <div class="card" id="findings"></div>
@@ -3980,6 +4410,7 @@
       sev: "",
       tool: "all",
       reportClassFilter: "all",
+      reportSuppressedView: false,
       q: "",
       open: new Set(),
       sort: {key: "severity", dir: "asc"},
@@ -4000,6 +4431,7 @@
       invStatusFilter: [],
       invAssigneeFilter: [],
       invNotesFilter: [],
+      invToolbarMenu: "",
       invColMenu: "",
       invHistoryOpen: new Set(),
       invNoteIndex: {},
@@ -5591,16 +6023,14 @@
       state.pane = "investigate";
       state.invScanId = id;
       state.investigate = null;
-      state.invFilter = (opts && opts.filter) || "needs_work";
       state.invSeverityFilter = [];
       state.invFindingFilter = [];
       state.invToolFilter = [];
-      state.invClassFilter = (opts && opts.classFilter) || "all";
-      state.invClassPicks = [];
-      state.invStatusFilter = [];
       state.invAssigneeFilter = [];
       state.invNotesFilter = [];
+      state.invToolbarMenu = "";
       state.invColMenu = "";
+      applyInvestigateOpenFilters(opts);
       state.invHistoryOpen = new Set();
       state.invNoteIndex = {};
       state.invComposeOpen = new Set();
@@ -5705,6 +6135,40 @@
       }
     }
 
+    function applyInvestigateOpenFilters(opts) {
+      const raw = String((opts && opts.filter) || "needs_work").trim();
+      const views = {needs_work: true, mine: true, all: true, suppressed: true};
+      if (views[raw]) {
+        state.invFilter = raw;
+        state.invStatusFilter = [];
+      } else if (raw === "false_positive") {
+        state.invFilter = "suppressed";
+        state.invStatusFilter = [];
+      } else if (raw === "undecided" || DISP_LABEL[raw]) {
+        state.invFilter = "all";
+        state.invStatusFilter = [raw];
+      } else {
+        state.invFilter = "needs_work";
+        state.invStatusFilter = [];
+      }
+      const classFilter = String((opts && opts.classFilter) || "all").trim().toLowerCase();
+      state.invClassFilter = "all";
+      state.invClassPicks = CLASS_LABEL[classFilter] ? [classFilter] : [];
+    }
+
+    function clearInvestigateFacetFilters() {
+      state.invSeverityFilter = [];
+      state.invFindingFilter = [];
+      state.invToolFilter = [];
+      state.invClassFilter = "all";
+      state.invClassPicks = [];
+      state.invStatusFilter = [];
+      state.invAssigneeFilter = [];
+      state.invNotesFilter = [];
+      state.invToolbarMenu = "";
+      state.invColMenu = "";
+    }
+
     function invFindingStatus(row, dispositions) {
       const disp = dispositions[row.finding_key || ""] || {};
       return disp.status || "";
@@ -5712,6 +6176,16 @@
 
     function needsWorkStatus(status) {
       return !status || status === "true_positive" || status === "needs_review" || status === "risk_proposed";
+    }
+
+    function investigateFacetsActive() {
+      return columnFilterActive("severity")
+        || columnFilterActive("finding")
+        || columnFilterActive("tool")
+        || columnFilterActive("class")
+        || columnFilterActive("status")
+        || columnFilterActive("assigned")
+        || columnFilterActive("notes");
     }
 
     function isAssignedToMe(disp) {
@@ -5738,7 +6212,6 @@
 
     function filteredInvestigateFindings(data) {
       const dispositions = data.dispositions || {};
-      const classFilter = state.invClassFilter || "all";
       const severityFilter = state.invSeverityFilter || [];
       const toolFilter = state.invToolFilter || [];
       const findingFilter = state.invFindingFilter || [];
@@ -5746,12 +6219,18 @@
       const statusColumn = state.invStatusFilter || [];
       const assigneeFilter = state.invAssigneeFilter || [];
       const notesFilter = state.invNotesFilter || [];
+      const facetsOn = statusColumn.length > 0
+        || classPicks.length > 0
+        || toolFilter.length > 0
+        || severityFilter.length > 0
+        || findingFilter.length > 0
+        || assigneeFilter.length > 0
+        || notesFilter.length > 0;
       return (data.findings || []).filter((row) => {
         if (!columnPickAllows(severityFilter, bucket(row.severity))) return false;
         if (!columnPickAllows(toolFilter, String(row.tool || ""))) return false;
         if (!columnPickAllows(findingFilter, String(row.check || ""))) return false;
         const cls = findingClassOf(row);
-        if (classFilter !== "all" && cls !== classFilter) return false;
         if (!columnPickAllows(classPicks, cls)) return false;
         const status = invFindingStatus(row, dispositions);
         const disp = dispositions[row.finding_key || ""] || {};
@@ -5761,11 +6240,20 @@
         const notes = Array.isArray(disp.notes) ? disp.notes : [];
         if (!columnPickAllows(notesFilter, notes.length ? "has" : "none")) return false;
         const filter = state.invFilter || "needs_work";
-        if (filter === "all") return true;
+        if (filter === "suppressed") {
+          return status === "false_positive";
+        }
+        // Facet filters (toolbar / column Show) are one source of truth and
+        // override Needs work so Status: False Positive never empties silently.
+        if (facetsOn) {
+          if (filter === "mine") return isAssignedToMe(disp);
+          return true;
+        }
+        // All findings = active triage pool (False Positives live under Suppressed).
+        if (filter === "all") return status !== "false_positive";
         if (filter === "needs_work") return needsWorkStatus(status);
-        if (filter === "undecided") return !status;
         if (filter === "mine") return isAssignedToMe(disp);
-        return status === filter;
+        return status !== "false_positive";
       });
     }
 
@@ -5863,6 +6351,10 @@
         else list.push(value);
         state[field] = list;
       }
+      if (state[field].length && (key === "status" || key === "class" || key === "tool"
+          || key === "severity" || key === "finding" || key === "assigned" || key === "notes")) {
+        state.invFilter = "all";
+      }
       state.invSelected = new Set();
     }
 
@@ -5871,9 +6363,10 @@
       const sorting = sort.key === key;
       const open = state.invColMenu === key;
       const aria = sorting ? (sort.dir === "asc" ? "ascending" : "descending") : "none";
-      const mark = sorting ? (sort.dir === "asc" ? "▲" : "▼") : "▾";
+      const mark = sorting ? (sort.dir === "asc" ? "↑" : "↓") : "▾";
       const filtered = columnFilterActive(key) ? " filtered" : "";
-      return '<th class="inv-filter-col" aria-sort="' + aria + '"><button type="button" class="sort' + filtered
+      const on = sorting ? " on" : "";
+      return '<th class="inv-filter-col" aria-sort="' + aria + '"><button type="button" class="sort' + on + filtered
         + (open ? " open" : "") + '" data-action="inv-col-menu" data-key="' + esc(key)
         + '" aria-expanded="' + (open ? "true" : "false") + '" aria-haspopup="menu"><span>' + label
         + '</span><span class="mark" aria-hidden="true">' + mark + "</span></button></th>";
@@ -5945,16 +6438,102 @@
       }
       if (!parts.length) return "";
       return '<p class="inv-carry meta">Previous triage applied to this scan: ' + esc(parts.join(" · "))
-        + '. Default view is Needs work; open False Positive or All to see carried items.</p>';
+        + '. False Positives are suppressions — open Suppressed to review them; they stay out of All findings and the active Report.</p>';
     }
 
     function invSortHeader(key, label) {
       const sort = state.invSort || {key: "severity", dir: "asc"};
       const active = sort.key === key;
       const aria = active ? (sort.dir === "asc" ? "ascending" : "descending") : "none";
-      const mark = active ? (sort.dir === "asc" ? "▲" : "▼") : "";
-      return '<th aria-sort="' + aria + '"><button type="button" class="sort" data-action="inv-sort" data-key="'
+      const mark = active ? (sort.dir === "asc" ? "↑" : "↓") : "↕";
+      const filtered = columnFilterActive(key) ? " filtered" : "";
+      const on = active ? " on" : "";
+      return '<th class="col-' + esc(key === "severity" ? "sev" : key) + '" aria-sort="' + aria
+        + '"><button type="button" class="sort' + on + filtered + '" data-action="inv-sort" data-key="'
         + esc(key) + '"><span>' + label + '</span><span class="mark" aria-hidden="true">' + mark + "</span></button></th>";
+    }
+
+    function invToolbarFilterButton(key, label) {
+      const n = columnFilterList(key).length;
+      const open = state.invToolbarMenu === key;
+      return '<div class="inv-filter-wrap">'
+        + '<button type="button" class="inv-filter-btn' + (n ? " active" : "") + '" data-action="inv-toolbar-menu" data-key="'
+        + esc(key) + '" aria-haspopup="true" aria-expanded="' + (open ? "true" : "false") + '">'
+        + esc(label) + ' <span class="count">' + n + "</span> ▾</button>"
+        + (open ? invToolbarFilterMenu(key) : "")
+        + "</div>";
+    }
+
+    function invToolbarFilterMenu(key) {
+      const selected = columnFilterList(key);
+      const options = columnMenuOptions(key).filter((item) => {
+        if (key === "class") return item[0] !== "all";
+        return item[0] !== "";
+      });
+      const items = options.map((item) => {
+        const checked = selected.indexOf(item[0]) !== -1;
+        const hint = key === "status" && item[0] === "undecided"
+          ? "<small>No disposition yet</small>"
+          : (key === "status" && item[0] === "false_positive"
+            ? "<small>Dismissed for gate</small>"
+            : (key === "class" && item[0] === "security"
+              ? "<small>Blocks push gate</small>"
+              : (key === "class" && item[0] === "quality"
+                ? "<small>Smell / maintainability</small>"
+                : "")));
+        return '<label><input type="checkbox" data-action="inv-toolbar-toggle" data-key="'
+          + esc(key) + '" data-value="' + esc(item[0]) + '"' + (checked ? " checked" : "") + "> "
+          + '<span>' + esc(item[1]) + hint + "</span></label>";
+      }).join("");
+      return '<div class="inv-filter-menu" role="menu">' + items
+        + '<div class="inv-filter-actions">'
+        + '<button type="button" data-action="inv-toolbar-clear" data-key="' + esc(key) + '">Clear</button>'
+        + '<button type="button" data-action="inv-toolbar-done" data-key="' + esc(key) + '">Done</button>'
+        + "</div></div>";
+    }
+
+    function invAppliedChipLabel(field, value) {
+      if (field === "status") {
+        return value === "undecided" ? "Undecided" : (DISP_LABEL[value] || value);
+      }
+      if (field === "class") return CLASS_LABEL[value] || value;
+      if (field === "tool") return TOOL_LABEL[value] || value;
+      if (field === "severity") {
+        const sev = SEV.find((item) => item[0] === value);
+        return sev ? sev[2] : value;
+      }
+      if (field === "assigned") {
+        return value === "__unassigned__" ? "Unassigned" : (assigneeDisplayName(value) || value);
+      }
+      if (field === "notes") return value === "has" ? "Has a note" : "No note";
+      return value;
+    }
+
+    function invAppliedChipsHtml(visibleCount, totalCount) {
+      const chips = [];
+      [
+        ["status", "Status"],
+        ["class", "Class"],
+        ["tool", "Tool"],
+        ["severity", "Severity"],
+        ["finding", "Finding"],
+        ["assigned", "Assigned"],
+        ["notes", "Notes"]
+      ].forEach((pair) => {
+        columnFilterList(pair[0]).forEach((value) => {
+          chips.push(
+            '<span class="inv-applied-chip"><b>' + pair[1] + ":</b> "
+            + esc(invAppliedChipLabel(pair[0], value))
+            + ' <button type="button" data-action="inv-chip-remove" data-key="' + esc(pair[0])
+            + '" data-value="' + esc(value) + '" aria-label="Remove">×</button></span>'
+          );
+        });
+      });
+      const clear = chips.length
+        ? '<button type="button" class="inv-clear-filters" data-action="inv-clear-filters">Clear all</button>'
+        : "";
+      return '<div class="inv-applied"><span class="result">' + visibleCount + " of " + totalCount
+        + " findings</span>" + chips.join("") + clear + "</div>";
     }
 
     function invSortValue(row, dispositions, key) {
@@ -6061,53 +6640,36 @@
       const canTriage = data.can_triage;
       const canAccept = data.can_accept_risk;
       const dispositions = data.dispositions || {};
-      const needsWorkCount = (data.findings || []).filter((row) =>
-        needsWorkStatus(invFindingStatus(row, dispositions))
-      ).length;
       const mineCount = (data.findings || []).filter((row) =>
         isAssignedToMe(dispositions[row.finding_key || ""] || {})
       ).length;
-      const filterDefs = [
+      const activeFilter = state.invFilter || "needs_work";
+      const suppressedCount = (data.findings || []).filter((row) =>
+        invFindingStatus(row, dispositions) === "false_positive"
+      ).length;
+      const viewDefs = [
         ["needs_work", "Needs work"],
         ["mine", "Assigned to me"],
-        ["all", "All"],
-        ["undecided", "Undecided"],
-        ["true_positive", "True Positive"],
-        ["false_positive", "False Positive"],
-        ["risk_proposed", "Risk proposed"],
-        ["accepted_risk", "Accepted Risk"],
-        ["needs_review", "Needs Review"],
-        ["resolved", "Resolved"]
+        ["all", "All findings"],
+        ["suppressed", "Suppressed"]
       ];
-      const activeFilter = state.invFilter || "needs_work";
-      const filters = filterDefs.map((item) => {
-        let count = null;
-        if (item[0] === "needs_work") count = needsWorkCount;
-        else if (item[0] === "mine") count = mineCount;
-        else if (item[0] !== "all") count = counts[item[0]] || 0;
-        const badge = count == null ? "" : (" <em>" + count + "</em>");
+      const viewButtons = viewDefs.map((item) => {
+        const label = item[0] === "suppressed"
+          ? (item[1] + (suppressedCount ? (" " + suppressedCount) : ""))
+          : item[1];
         return '<button type="button" data-action="inv-filter" data-inv-filter="' + item[0] + '"'
-          + (activeFilter === item[0] ? ' class="on"' : "") + ">" + item[1]
-          + badge + "</button>";
-      }).join("");
-      const classCounts = {security: 0, quality: 0, operational: 0};
-      (data.findings || []).forEach((row) => {
-        classCounts[findingClassOf(row)] += 1;
-      });
-      const activeClass = state.invClassFilter || "all";
-      const classFilters = [
-        ["all", "All classes", (data.findings || []).length],
-        ["security", "Security", classCounts.security],
-        ["quality", "Quality", classCounts.quality],
-        ["operational", "Operational", classCounts.operational]
-      ].map((item) => {
-        return '<button type="button" data-action="inv-class-filter" data-inv-class="' + item[0] + '"'
-          + (activeClass === item[0] ? ' class="on"' : "") + ">" + item[1]
-          + " <em>" + item[2] + "</em></button>";
+          + (activeFilter === item[0] ? ' class="on"' : "") + ">" + label + "</button>";
       }).join("");
       const mineBanner = activeFilter === "mine"
         ? '<div class="inv-mine-banner"><b>Assigned to you only.</b> '
           + (mineCount ? (mineCount + " finding" + (mineCount === 1 ? "" : "s") + " on this scan.") : "Nothing on this scan is assigned to you.")
+          + "</div>"
+        : "";
+      const suppressedBanner = activeFilter === "suppressed"
+        ? '<div class="inv-mine-banner"><b>Suppressions (False Positive).</b> '
+          + (suppressedCount
+            ? (suppressedCount + " finding" + (suppressedCount === 1 ? "" : "s") + " hidden from All findings and the active Report.")
+            : "No False Positives on this scan.")
           + "</div>"
         : "";
       const chips = [
@@ -6161,16 +6723,19 @@
           ? '<div class="inv-class-actions"><button type="button" class="ghost" data-action="inv-class-edit" data-key="' + esc(key) + '">Change class</button></div>'
           : "";
         const classCell = '<div class="inv-class-cell">' + classBadge + classActions + classHistory + "</div>";
-        const assigneeCell = '<span class="inv-assignee-cell">' + esc(assigneeShown || "Unassigned") + "</span>";
-        return '<tr data-finding-key="' + esc(key) + '" data-index="' + fullIndex + '">'
+        const assigneeCell = '<span class="inv-assignee-cell">'
+          + (assigneeShown ? esc(assigneeShown) : "—") + "</span>";
+        const hot = (level === "critical" || level === "high") ? " inv-hot" : "";
+        const pathLine = esc(row.path || "") + (row.line ? ":" + esc(row.line) : "");
+        return '<tr class="' + hot.trim() + '" data-finding-key="' + esc(key) + '" data-index="' + fullIndex + '">'
           + '<td class="inv-check"><input type="checkbox" class="inv-row-check" data-key="' + esc(key) + '"' + checked + (canTriage ? "" : " disabled") + '></td>'
-          + '<td><span class="pill ' + level + '">' + (sev ? sev[2] : level) + "</span></td>"
-          + '<td><div class="check">' + esc(row.check || "—") + '</div><div class="meta mono">' + esc(row.path || "") + (row.line ? ":" + esc(row.line) : "") + "</div></td>"
-          + "<td>" + esc(TOOL_LABEL[row.tool] || row.tool) + "</td>"
-          + "<td>" + classCell + "</td>"
-          + "<td>" + statusBadge + "</td>"
-          + "<td>" + assigneeCell + "</td>"
-          + "<td>" + thread + "</td>"
+          + '<td class="col-sev"><span class="pill ' + level + '">' + (sev ? sev[2] : level) + "</span></td>"
+          + '<td><div class="finding-title">' + esc(row.check || "—") + '</div><div class="finding-path">' + pathLine + "</div></td>"
+          + '<td class="col-tool"><span class="tool-cell">' + esc(TOOL_LABEL[row.tool] || row.tool) + "</span></td>"
+          + '<td class="col-class">' + classCell + "</td>"
+          + '<td class="col-status">' + statusBadge + "</td>"
+          + '<td class="col-assigned">' + assigneeCell + "</td>"
+          + '<td class="col-notes">' + thread + "</td>"
           + "</tr>";
       }).join("");
       const bulkBar = canTriage
@@ -6184,11 +6749,11 @@
         : "";
       const head = '<tr>'
         + '<th class="inv-check"><input type="checkbox" id="inv-select-all"' + (allVisibleSelected ? " checked" : "") + (canTriage && visible.length ? "" : " disabled") + '></th>'
-        + invColumnTitle("severity", "Severity")
+        + invSortHeader("severity", "Severity")
         + invColumnTitle("finding", "Finding")
-        + invColumnTitle("tool", "Tool")
-        + invColumnTitle("class", "Class")
-        + invColumnTitle("status", "Status")
+        + invSortHeader("tool", "Tool")
+        + invSortHeader("class", "Class")
+        + invSortHeader("status", "Status")
         + invColumnTitle("assigned", "Assigned to")
         + invColumnTitle("notes", "Notes")
         + "</tr>";
@@ -6216,29 +6781,40 @@
             + '<button type="button" data-action="inv-accept"' + (acceptEnabled ? "" : " disabled") + ">Accept risk for push</button>"
           : '<p class="meta">Only an admin or project lead can accept risk for push.</p>')
         + "</div>";
-      const columnFiltered = ["severity", "finding", "tool", "class", "status", "assigned", "notes"]
-        .some(columnFilterActive)
-        || (state.invClassFilter && state.invClassFilter !== "all");
+      const columnFiltered = investigateFacetsActive();
       const emptyCopy = columnFiltered
-        ? '<div class="empty"><strong>Nothing in this column filter</strong>Choose All on that column to see the other rows.</div>'
+        ? '<div class="empty"><strong>No findings match these filters</strong>Remove a chip or choose Clear all.</div>'
         : (activeFilter === "mine"
-          ? '<div class="empty"><strong>Nothing assigned to you</strong>Assign a finding to yourself, or switch to Needs work / All.</div>'
-          : '<div class="empty"><strong>Nothing in this filter</strong>Choose another chip or clear the filter.</div>');
+          ? '<div class="empty"><strong>Nothing assigned to you</strong>Assign a finding to yourself, or switch to Needs work / All findings.</div>'
+          : (activeFilter === "suppressed"
+            ? '<div class="empty"><strong>No suppressions</strong>Mark a finding as False Positive to hide it from All findings and the active Report.</div>'
+            : '<div class="empty"><strong>Nothing in this view</strong>Switch to All findings or Suppressed, or pick Status / Class / Tool.</div>'));
+      const toolbar = '<div class="filter-panel"><div class="inv-toolbar">'
+        + '<div class="inv-views" role="tablist" aria-label="Quick view">' + viewButtons + "</div>"
+        + invToolbarFilterButton("status", "Status")
+        + invToolbarFilterButton("class", "Class")
+        + invToolbarFilterButton("tool", "Tool")
+        + "</div></div>";
+      const activePoolCount = (data.findings || []).filter((row) =>
+        invFindingStatus(row, dispositions) !== "false_positive"
+      ).length;
+      const totalForChips = activeFilter === "suppressed"
+        ? suppressedCount
+        : activePoolCount;
       box.innerHTML = "<h2>Investigate</h2>"
-        + '<p class="meta">Select findings, then Edit or Assign to me. Status, assignee, and notes stay visible on each row.</p>'
+        + '<p class="meta">Select findings, then Edit or Assign to me. False Positive moves a finding into Suppressed so it stays out of All findings and the active Report.</p>'
         + classOverridesNote(state.scan)
         + carryBanner(data)
-        + '<div class="filter-panel">'
-        + '<div class="filter-row"><span class="filter-label">Status</span><div class="seg filter-seg">' + filters + "</div></div>"
-        + '<div class="filter-row"><span class="filter-label">Class</span><div class="seg filter-seg">' + classFilters + "</div></div>"
-        + "</div>"
+        + toolbar
+        + invAppliedChipsHtml(visible.length, totalForChips)
         + mineBanner
+        + suppressedBanner
         + bulkBar
-        + '<table class="inv-table"><thead>' + head + "</thead><tbody>"
+        + '<div class="inv-table-shell"><table class="inv-table"><thead>' + head + "</thead><tbody>"
         + (visible.length
           ? rows
           : '<tr><td colspan="8">' + emptyCopy + "</td></tr>")
-        + "</tbody></table>"
+        + "</tbody></table></div>"
         + sticky
         + invColumnMenu();
       placeInvColMenu();
@@ -7252,32 +7828,73 @@
       box.innerHTML = '<div class="sonar-card"><div class="sonar-top"><h2>SonarQube</h2><span class="badge ' + badge[0] + '">Quality Gate ' + badge[1] + '</span>' + open + '</div><p class="meta">Project ' + esc(sonar.project_key) + '</p><div class="sonar-metrics">' + metrics.map((item) => '<div><b>' + esc(sonar[item[0]] ?? 0) + "</b><span>" + item[1] + "</span></div>").join("") + "</div></div>";
     }
 
+    function findingIsSuppressed(row) {
+      if (!row) return false;
+      if (row.suppressed === true) return true;
+      return String(row.disposition_status || "") === "false_positive";
+    }
+
     function reportFindings(scan) {
       const rows = (scan && scan.findings) || [];
       // Project scans: trust server-enriched findings (auto + overrides). Do not
       // rebuild Sonar rows from scan.sonar — that path skips overrides.
+      let assembled;
       if (isProjectScan(scan)) {
         const trusted = (scan && isImageScan(scan))
           ? rows.filter((row) => row.tool === "trivy")
           : rows.slice();
-        return trusted.map((row) => {
+        assembled = trusted.map((row) => {
           const copy = Object.assign({}, row || {});
           if (CLASS_LABEL[String(copy.finding_class || "").trim().toLowerCase()]) {
             return copy;
           }
           return classifyFindingRow(copy);
         });
-      }
-      let assembled;
-      if (scan && isImageScan(scan)) {
-        assembled = rows.filter((row) => row.tool === "trivy");
+      } else if (scan && isImageScan(scan)) {
+        assembled = rows.filter((row) => row.tool === "trivy").map(classifyFindingRow);
       } else {
         const base = rows.filter((row) => row.tool !== "trivy");
-        assembled = base.some((row) => row.tool === "sonar")
+        const merged = base.some((row) => row.tool === "sonar")
           ? base
           : base.concat(expandSonarFindings(scan && scan.sonar));
+        assembled = merged.map(classifyFindingRow);
       }
-      return assembled.map(classifyFindingRow);
+      if (!isProjectScan(scan)) return assembled;
+      const hasSuppressions = assembled.some(findingIsSuppressed)
+        || Number((scan && scan.suppressed_count) || 0) > 0;
+      if (!hasSuppressions) return assembled;
+      if (state.reportSuppressedView) {
+        return assembled.filter(findingIsSuppressed);
+      }
+      return assembled.filter((row) => !findingIsSuppressed(row));
+    }
+
+    function paintReportSuppressBar() {
+      const box = document.querySelector("#report-suppress-bar");
+      if (!box) return;
+      const scan = state.scan;
+      const raw = (scan && scan.findings) || [];
+      const suppressedCount = isProjectScan(scan)
+        ? (Number(scan.suppressed_count) || raw.filter(findingIsSuppressed).length)
+        : 0;
+      if (!isProjectScan(scan) || !suppressedCount) {
+        box.hidden = true;
+        box.innerHTML = "";
+        return;
+      }
+      const on = state.reportSuppressedView;
+      box.hidden = false;
+      box.className = "filter-row report-suppress-bar";
+      box.innerHTML = '<span class="filter-label">Suppressions</span>'
+        + '<button type="button" class="report-suppress-toggle' + (on ? " on" : "")
+        + '" data-action="report-suppress-toggle">'
+        + (on ? "Showing suppressed" : "Suppressed")
+        + " <em>" + suppressedCount + "</em></button>"
+        + '<p class="meta">'
+        + (on
+          ? "Viewing suppressions only. Click again for active findings."
+          : "False Positives are hidden from the active report (carried triage).")
+        + "</p>";
     }
 
     function alignReportTool() {
@@ -7292,7 +7909,7 @@
       const scan = state.scan;
       const projectScan = isProjectScan(scan);
       const triageHint = (projectScan && canOpenInvestigate(scan) && state.pane !== "investigate")
-        ? '<p class="hint" id="inv-fp-hint">To mark a finding as False Positive or Accepted Risk, open <button type="button" class="ghost" data-action="investigate">Investigate</button>. Members fix from Scans → Reports; leads also use Triage and Groups → Report.</p>'
+        ? '<p class="hint" id="inv-fp-hint">False Positive suppresses a finding from this active report. Open <button type="button" class="ghost" data-action="investigate">Investigate</button> to triage; review suppressions under Suppressed.</p>'
         : "";
       const overridesNote = classOverridesNote(scan);
       document.querySelector("#summary").innerHTML = triageHint
@@ -7369,6 +7986,7 @@
           + '<div class="seg filter-seg">' + buttons + "</div>";
       }
       document.querySelector("#q").hidden = false;
+      paintReportSuppressBar();
     }
 
     function filteredFindings() {
@@ -7469,6 +8087,7 @@
         state.sev = "";
         state.tool = "all";
         state.reportClassFilter = "all";
+        state.reportSuppressedView = false;
         state.q = "";
         state.open = new Set();
         const q = document.querySelector("#q");
@@ -7522,6 +8141,10 @@
         if (menu) menu.remove();
         const openBtn = document.querySelector('#investigate-panel [data-action="inv-col-menu"][aria-expanded="true"]');
         if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+      }
+      if (state.invToolbarMenu && !event.target.closest(".inv-filter-wrap")) {
+        state.invToolbarMenu = "";
+        if (state.pane === "investigate") renderInvestigate();
       }
       const el = event.target.closest("[data-action]");
       if (!el) return;
@@ -7832,8 +8455,62 @@
       }
       if (action === "inv-filter") {
         const next = el.getAttribute("data-inv-filter") || el.dataset.invFilter || "";
-        if (!next) return;
+        if (!next || (next !== "needs_work" && next !== "mine" && next !== "all" && next !== "suppressed")) return;
         state.invFilter = next;
+        clearInvestigateFacetFilters();
+        state.invSelected = new Set();
+        renderInvestigate();
+        return;
+      }
+      if (action === "inv-toolbar-menu") {
+        const key = el.dataset.key || "";
+        state.invColMenu = "";
+        state.invToolbarMenu = state.invToolbarMenu === key ? "" : key;
+        renderInvestigate();
+        return;
+      }
+      if (action === "inv-toolbar-toggle") {
+        event.stopPropagation();
+        toggleInvColumnShow(el.dataset.key || "", el.getAttribute("data-value") || "");
+        renderInvestigate();
+        return;
+      }
+      if (action === "inv-toolbar-clear") {
+        event.stopPropagation();
+        toggleInvColumnShow(el.dataset.key || "", el.dataset.key === "class" ? "all" : "");
+        renderInvestigate();
+        return;
+      }
+      if (action === "inv-toolbar-done") {
+        event.stopPropagation();
+        state.invToolbarMenu = "";
+        renderInvestigate();
+        return;
+      }
+      if (action === "inv-chip-remove") {
+        const key = el.dataset.key || "";
+        const value = el.getAttribute("data-value") || "";
+        const list = columnFilterList(key).filter((item) => item !== value);
+        const fields = {
+          severity: "invSeverityFilter",
+          finding: "invFindingFilter",
+          tool: "invToolFilter",
+          class: "invClassPicks",
+          status: "invStatusFilter",
+          assigned: "invAssigneeFilter",
+          notes: "invNotesFilter"
+        };
+        if (fields[key]) state[fields[key]] = list;
+        if (!investigateFacetsActive() && state.invFilter === "all") {
+          state.invFilter = "needs_work";
+        }
+        state.invSelected = new Set();
+        renderInvestigate();
+        return;
+      }
+      if (action === "inv-clear-filters") {
+        clearInvestigateFacetFilters();
+        state.invFilter = "needs_work";
         state.invSelected = new Set();
         renderInvestigate();
         return;
@@ -7841,13 +8518,16 @@
       if (action === "inv-class-filter") {
         const next = el.getAttribute("data-inv-class") || el.dataset.invClass || "";
         if (!next) return;
-        state.invClassFilter = next;
+        state.invClassFilter = "all";
+        state.invClassPicks = next === "all" ? [] : [next];
+        if (state.invClassPicks.length) state.invFilter = "all";
         state.invSelected = new Set();
         renderInvestigate();
         return;
       }
       if (action === "inv-col-menu") {
         const key = el.dataset.key || "";
+        state.invToolbarMenu = "";
         state.invColMenu = state.invColMenu === key ? "" : key;
         state.invColMenuScroll = 0;
         renderInvestigate();
@@ -8067,6 +8747,13 @@
       if (action === "report-sev-filter") {
         const next = el.getAttribute("data-sev") || el.dataset.sev || "";
         state.sev = next;
+        paintFilters();
+        renderSummary();
+        renderFindings();
+        return;
+      }
+      if (action === "report-suppress-toggle") {
+        state.reportSuppressedView = !state.reportSuppressedView;
         paintFilters();
         renderSummary();
         renderFindings();
@@ -9154,8 +9841,10 @@
     });
 
     document.addEventListener("keydown", (event) => {
-      if (event.key !== "Escape" || !state.invColMenu) return;
+      if (event.key !== "Escape") return;
+      if (!state.invColMenu && !state.invToolbarMenu) return;
       state.invColMenu = "";
+      state.invToolbarMenu = "";
       renderInvestigate();
     });
 

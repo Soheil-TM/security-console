@@ -33,6 +33,16 @@ def finding_key(row: dict[str, Any]) -> str:
     )
 
 
+def is_suppressed(status: str | None) -> bool:
+    """Return whether a disposition hides the finding from active scan views.
+
+    Only ``false_positive`` is treated as a Splunk-style suppression. Accepted
+    Risk and Resolved stay visible so the gate decision remains explicit.
+    """
+
+    return str(status or "").strip() == "false_positive"
+
+
 def diff_findings(
     baseline: list[dict[str, Any]],
     current: list[dict[str, Any]],

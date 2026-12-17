@@ -160,6 +160,31 @@ def credentials_for(scan: dict[str, Any]) -> dict[str, str]:
     return found
 
 
+def ca_for(scan: dict[str, Any]) -> dict[str, str]:
+    """Return the saved CA for this target. The connection secret stays out.
+
+    A public scan of the internal Git server still has to verify TLS. The CA
+    saved on that connection is the trust anchor. The clone token is not
+    included, so a guest does not inherit the account that can read private
+    repositories.
+    """
+
+    rows = db.integration_secrets()
+    if scan.get("target") == "image":
+        match = matching_registry(str(scan.get("image") or ""), rows)
+    else:
+        repo = str(scan.get("repo") or "")
+        gitlab = matching_gitlab(repo, rows)
+        scoped = gitlab is not None and _gitlab_repo_address(gitlab) == repo
+        match = gitlab if scoped else matching_github(repo, rows) or gitlab
+    if match is None:
+        return {}
+    certificate = str(match.get("ca_cert") or "")
+    if not certificate:
+        return {}
+    return {"ca_cert": certificate}
+
+
 def matching_gitlab(repo: str, rows: list[dict[str, Any]]) -> dict[str, Any] | None:
     """Return the GitLab connection whose address contains this repository."""
 

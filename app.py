@@ -61,7 +61,7 @@ from security_console.guest import (
     session_key as guest_session_key,
 )
 from security_console.images import valid_image_ref
-from security_console.integrations import credentials_for
+from security_console.integrations import ca_for, credentials_for
 from security_console.queue import (
     QUEUE_CAP,
     attach_queue_position,
@@ -413,6 +413,9 @@ def execute_scan(scan_id: str) -> None:
         try:
             if item.get("guest"):
                 secrets = guest_secrets.pop(scan_id, {})
+                trust = ca_for(item)
+                if trust.get("ca_cert") and not secrets.get("ca_cert"):
+                    secrets["ca_cert"] = trust["ca_cert"]
             else:
                 secrets = credentials_for(item)
         except psycopg.Error:

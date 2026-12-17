@@ -6,6 +6,7 @@ import pytest
 
 from security_console.integrations import (
     _registry_bearer_token,
+    ca_for,
     credentials_for,
     join_registry_image,
     matching_github,
@@ -187,6 +188,61 @@ def test_credentials_for_gitlab_sets_basic_clone_style(
 
     assert found["clone_token"] == "glpat-secret-token"
     assert found["clone_style"] == "basic"
+
+
+def test_ca_for_trusts_the_saved_gitlab_signer_without_the_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "security_console.integrations.db.integration_secrets",
+        lambda: [
+            {
+                "kind": "gitlab",
+                "base_url": "https://192.168.114.73",
+                "secret": "glpat-secret-token",
+                "ca_cert": "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n",
+            }
+        ],
+    )
+
+    found = ca_for(
+        {
+            "target": "repo",
+            "repo": "https://192.168.114.73/taban/bargh-news.git",
+            "image": "",
+        }
+    )
+
+    assert found == {
+        "ca_cert": "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
+    }
+    assert "clone_token" not in found
+
+
+def test_ca_for_does_not_trust_a_different_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "security_console.integrations.db.integration_secrets",
+        lambda: [
+            {
+                "kind": "gitlab",
+                "base_url": "https://192.168.114.73",
+                "secret": "glpat-secret-token",
+                "ca_cert": "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n",
+            }
+        ],
+    )
+
+    found = ca_for(
+        {
+            "target": "repo",
+            "repo": "https://gitlab.example.com/team/app.git",
+            "image": "",
+        }
+    )
+
+    assert found == {}
 
 
 def test_an_image_name_is_prefixed_with_the_registry() -> None:

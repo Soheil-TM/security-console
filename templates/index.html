@@ -1263,6 +1263,27 @@
       font: inherit;
     }
     .risk-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .risk-actions [data-action="risk-accept"] {
+      height: 42px;
+      border: 0;
+      border-radius: 8px;
+      padding: 0 16px;
+      background: var(--teal);
+      color: #042f2e;
+      font-weight: 700;
+    }
+    .risk-actions [data-action="risk-accept"]:hover {
+      background: var(--teal-2);
+      color: #042f2e;
+    }
+    html.dark .risk-actions [data-action="risk-accept"] {
+      background: #2dd4bf;
+      color: #042f2e;
+    }
+    html.dark .risk-actions [data-action="risk-accept"]:hover {
+      background: #5eead4;
+      color: #042f2e;
+    }
     .risk-diff-grid {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -2395,6 +2416,76 @@
     }
     button.retry:hover { background: var(--teal-2); }
     button.retry:disabled { background: #94a3b8; cursor: not-allowed; }
+    .rerun { position: relative; display: inline-flex; align-items: stretch; }
+    .rerun > .retry { border-radius: 8px 0 0 8px; }
+    .rerun > .retry.solo { border-radius: 8px; }
+    .rerun > .caret {
+      width: 32px;
+      height: 32px;
+      border: 0;
+      border-left: 1px solid rgba(255, 255, 255, .28);
+      border-radius: 0 8px 8px 0;
+      background: var(--teal);
+      color: #fff;
+      font-weight: 700;
+    }
+    .rerun > .caret:hover { background: var(--teal-2); }
+    .rerun-menu {
+      position: absolute;
+      right: 0;
+      top: calc(100% + 6px);
+      width: 280px;
+      background: var(--card);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 6px;
+      z-index: 30;
+    }
+    .rerun-menu button {
+      display: block;
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: 0;
+      border-radius: 8px;
+      padding: 8px 10px;
+      color: var(--ink);
+    }
+    .rerun-menu button:hover { background: var(--bg); color: var(--ink); }
+    .rerun-menu small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
+    html.dark .rerun-menu { background: var(--card); color: var(--ink); }
+    html.dark .rerun-menu button { background: transparent; color: var(--ink); }
+    html.dark .rerun-menu button:hover { background: #101820; color: var(--ink); }
+    .rerun-confirm {
+      margin: 0 0 12px;
+      padding: 12px 14px;
+      border: 1px solid var(--line);
+      border-left: 4px solid #2dd4bf;
+      border-radius: 10px;
+      background: var(--bg);
+      color: var(--ink);
+    }
+    html.dark .rerun-confirm { background: #101820; color: var(--ink); }
+    .rerun-confirm p { margin: 0 0 10px; line-height: 1.45; }
+    .rerun-confirm .go {
+      background: var(--teal);
+      color: #fff;
+      border: 0;
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-weight: 700;
+    }
+    .rerun-confirm .go:hover { background: var(--teal-2); }
+    .rerun-confirm .stop {
+      margin-left: 8px;
+      background: var(--card);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 8px 12px;
+    }
+    html.dark .rerun-confirm .stop { background: #1a2838; color: #e7eef6; border-color: #2c4258; }
 
     .summary {
       display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 8px;
@@ -4753,27 +4844,62 @@
       return tools.every((tool) => access[tool]);
     }
 
-    function scanAgainLabel(failed) {
-      if (failed.length === 1) return "Scan again · " + toolLabel(failed[0]);
-      return "Scan again · failed";
+    let rerunMenu = false;
+    let rerunChoice = null;
+    let rerunFor = "";
+
+    function rerunTools(scan) {
+      const full = isImageScan(scan) ? ["trivy"] : (scan.tools || []).slice();
+      const failed = partialFailedTools(scan, full);
+      return {full: full, failed: failed, partial: failed.length > 0 && failed.length < full.length};
     }
 
-    function scanAgainTitle(failed, fullTools) {
-      const kept = (fullTools || []).filter((tool) => failed.indexOf(tool) === -1);
-      const rerun = joinTools(failed);
-      if (!kept.length) return "Run " + rerun + " again.";
-      return "Run " + rerun + " again. " + joinTools(kept) + " stays with the previous scan.";
+    function rerunConfirmText(scan, scope) {
+      const info = rerunTools(scan);
+      if (scope === "failed") {
+        const kept = info.full.filter((tool) => info.failed.indexOf(tool) === -1);
+        return joinTools(info.failed) + " will run again as a new scan. " + joinTools(kept) + " keep the result on this report.";
+      }
+      return "Every tool will run again from the start. This report stays in history.";
     }
 
-    function retryButton(scan) {
+    function syncRerunScan(scan) {
+      if (!scan || rerunFor === scan.id) return;
+      rerunFor = scan.id;
+      rerunMenu = false;
+      rerunChoice = null;
+    }
+
+    function rerunControl(scan) {
       if (!canRetry(scan)) return "";
-      const imageMode = isImageScan(scan);
-      const fullTools = imageMode ? ["trivy"] : (scan.tools || []).slice();
-      const failed = partialFailedTools(scan, fullTools);
-      const again = failed.length
-        ? '<button type="button" class="ghost" data-action="retry" data-scope="failed" data-id="' + esc(scan.id) + '" title="' + esc(scanAgainTitle(failed, fullTools)) + '">' + esc(scanAgainLabel(failed)) + "</button>"
+      syncRerunScan(scan);
+      const info = rerunTools(scan);
+      const primary = info.partial ? "failed" : "all";
+      const label = info.partial ? "Re-run failed · " + joinTools(info.failed) : "Re-run all tools";
+      const caret = info.partial
+        ? '<button type="button" class="caret" data-action="rerun-menu" aria-expanded="' + (rerunMenu ? "true" : "false") + '" aria-label="More re-run options">▾</button>'
         : "";
-      return again + '<button type="button" class="retry" data-action="retry" data-scope="all" data-id="' + esc(scan.id) + '" title="Scan every tool again from the start">Retry</button>';
+      const kept = info.full.filter((tool) => info.failed.indexOf(tool) === -1);
+      const menu = info.partial && rerunMenu
+        ? '<div class="rerun-menu" id="rerun-menu">'
+          + '<button type="button" data-action="rerun-pick" data-scope="failed"><b>Re-run failed · ' + esc(joinTools(info.failed)) + "</b><small>" + esc(joinTools(kept)) + " stay on this report.</small></button>"
+          + '<button type="button" data-action="rerun-pick" data-scope="all"><b>Re-run all tools</b><small>Every tool starts again. This report stays in history.</small></button>'
+          + "</div>"
+        : "";
+      return '<div class="rerun"><button type="button" class="retry' + (info.partial ? "" : " solo") + '" data-action="rerun-pick" data-scope="' + primary + '">' + esc(label) + "</button>" + caret + menu + "</div>";
+    }
+
+    function rerunConfirm(scan) {
+      if (!canRetry(scan) || !rerunChoice) return "";
+      syncRerunScan(scan);
+      const info = rerunTools(scan);
+      const label = rerunChoice === "failed" ? "Re-run " + joinTools(info.failed) : "Re-run all tools";
+      return '<div class="rerun-confirm"><p>' + esc(rerunConfirmText(scan, rerunChoice)) + '</p><button type="button" class="go" data-action="retry" data-scope="' + rerunChoice + '" data-id="' + esc(scan.id) + '">' + esc(label) + '</button><button type="button" class="stop" data-action="rerun-cancel">Cancel</button></div>';
+    }
+
+    function refreshRerun() {
+      if (state.pane === "execution") renderExecutionCenter();
+      else renderScanHead();
     }
 
     function phaseToolKey(phase) {
@@ -6877,7 +7003,7 @@
         const gateClass = gate === "Fail" ? "fail" : (gate === "Pass" ? "pass" : "");
         const tone = row.trust === "failed" ? "bad" : (dashRank(row) > 0 && dashRank(row) < 5 ? "hot" : "");
         const when = formatStamp(row.latest.created_at || "");
-        return '<tr class="' + tone + '" data-action="open" data-id="' + esc(row.latest.id) + '"><td><b>' + esc(row.name) + "</b></td><td>" + esc(when) + "</td><td>" + code + "</td><td>" + sonar + '</td><td class="' + gateClass + '">' + esc(gate) + "</td><td>" + esc(dashChange(row)) + " " + retryButton(row.latest) + "</td></tr>";
+        return '<tr class="' + tone + '" data-action="open" data-id="' + esc(row.latest.id) + '"><td><b>' + esc(row.name) + "</b></td><td>" + esc(when) + "</td><td>" + code + "</td><td>" + sonar + '</td><td class="' + gateClass + '">' + esc(gate) + "</td><td>" + esc(dashChange(row)) + "</td></tr>";
       }).join("");
       queue.className = "dash-panel";
       queue.innerHTML = '<h2>Needs a look</h2><table class="dash-table"><thead><tr><th>Project</th><th>Latest scan</th><th>Code</th><th>SonarQube</th><th>Gate</th><th>Since previous</th></tr></thead><tbody>' + body + "</tbody></table>";
@@ -6892,7 +7018,7 @@
           ? queueLabel(item)
           : (item.status === "running" ? "Running" : (failed ? "Failed" : "Finished"));
         const kind = scanIsActive(item) ? (item.status === "queued" ? "queued" : "running") : (failed ? "failed" : "done");
-        return '<tr data-action="open" data-id="' + esc(item.id) + '"><td>' + esc(formatStamp(item.created_at)) + "</td><td>" + esc(scanTitle(item)) + '</td><td><span class="dash-status ' + kind + '">' + esc(label) + "</span> " + (failed ? retryButton(item) : "") + "</td></tr>";
+        return '<tr data-action="open" data-id="' + esc(item.id) + '"><td>' + esc(formatStamp(item.created_at)) + "</td><td>" + esc(scanTitle(item)) + '</td><td><span class="dash-status ' + kind + '">' + esc(label) + "</span></td></tr>";
       }).join("") + "</tbody></table>";
     }
 
@@ -6983,8 +7109,9 @@
         + '<div class="meta">Scan ID ' + esc(scan.id) + (scan.project_slug ? (" · project " + esc(scan.project_slug)) : "") + "</div></div>"
         + '<div class="scan-actions"><span class="badge ' + esc(failed ? "failed" : scan.status) + '">' + esc(statusLabel) + "</span>"
         + downloadButton(scan)
-        + retryButton(scan)
+        + rerunControl(scan)
         + "</div></div>"
+        + rerunConfirm(scan)
         + scanDetailTabs("execution")
         + '<div class="exec-hero"><div class="exec-pct' + pctClass + '"><b>' + esc(String(progress.percent)) + "%</b><span>" + esc(progressCaption) + "</span></div>"
         + '<div class="exec-meta-grid">'
@@ -7026,7 +7153,7 @@
       else if (meta && meta.pipeline_id) ciBits.push("pipeline " + esc(String(meta.pipeline_id)));
       const ciMetaLine = ciBits.length ? '<div class="meta">' + ciBits.join(" · ") + "</div>" : "";
       const tabActive = state.pane === "investigate" ? "investigate" : "report";
-      document.querySelector("#scan-head").innerHTML = '<div class="scan-head"><div><h1>' + esc(scanTitle(scan)) + '</h1><div class="repo">' + esc(subtitle) + '</div><div class="meta">' + esc(tools) + " · " + esc(formatStamp(scan.created_at)) + (scan.finished_at ? " to " + esc(formatStamp(scan.finished_at)) : "") + (scan.project_slug ? " · project " + esc(scan.project_slug) : " · ad-hoc (no project)") + '</div>' + ciMetaLine + '</div><div class="scan-actions"><span class="badge ' + esc(badge) + '">' + esc(label) + "</span>" + triageBack + downloadButton(scan) + retryButton(scan) + "</div></div>"
+      document.querySelector("#scan-head").innerHTML = '<div class="scan-head"><div><h1>' + esc(scanTitle(scan)) + '</h1><div class="repo">' + esc(subtitle) + '</div><div class="meta">' + esc(tools) + " · " + esc(formatStamp(scan.created_at)) + (scan.finished_at ? " to " + esc(formatStamp(scan.finished_at)) : "") + (scan.project_slug ? " · project " + esc(scan.project_slug) : " · ad-hoc (no project)") + '</div>' + ciMetaLine + '</div><div class="scan-actions"><span class="badge ' + esc(badge) + '">' + esc(label) + "</span>" + triageBack + downloadButton(scan) + rerunControl(scan) + "</div></div>" + rerunConfirm(scan)
         + scanDetailTabs(tabActive);
       const error = document.querySelector("#scan-error");
       const problem = failed ? String(scan.error || "").trim() : scanErrorText(scan);
@@ -7382,6 +7509,13 @@
     }
 
     document.addEventListener("click", (event) => {
+      const rerunNode = event.target.closest ? event.target : event.target.parentElement;
+      const rerunHit = rerunNode && rerunNode.closest ? rerunNode.closest("[data-action]") : null;
+      const rerunAction = rerunHit ? rerunHit.dataset.action : "";
+      if (rerunMenu && !(rerunNode && rerunNode.closest && rerunNode.closest(".rerun")) && rerunAction !== "retry" && rerunAction !== "rerun-cancel") {
+        rerunMenu = false;
+        refreshRerun();
+      }
       if (state.invColMenu && !event.target.closest(".inv-col-menu, [data-action='inv-col-menu']")) {
         state.invColMenu = "";
         const menu = document.querySelector("#inv-col-menu");
@@ -7837,6 +7971,23 @@
         histStamp = null;
         syncScan();
         renderHistory();
+      }
+      if (action === "rerun-menu") {
+        rerunMenu = !rerunMenu;
+        refreshRerun();
+        return;
+      }
+      if (action === "rerun-pick") {
+        rerunChoice = el.dataset.scope === "failed" ? "failed" : "all";
+        rerunMenu = false;
+        refreshRerun();
+        return;
+      }
+      if (action === "rerun-cancel") {
+        rerunChoice = null;
+        rerunMenu = false;
+        refreshRerun();
+        return;
       }
       if (action === "retry") {
         const scan = state.scans.find((item) => item.id === el.dataset.id) || (state.scan && state.scan.id === el.dataset.id ? state.scan : null);

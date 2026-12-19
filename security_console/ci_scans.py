@@ -25,6 +25,7 @@ from security_console.access import (
 from security_console.audit import record
 from security_console.gitlab_ci import (
     GitLabCiError,
+    gitlab_project_owns_image,
     normalize_gitlab_base_url,
     resolve_gitlab_project,
     slug_for_gitlab,
@@ -334,6 +335,32 @@ def _parse_gitlab_mode(
     }, "", 200
 
 
+def _gitlab_image_target(
+    project: dict[str, Any], image: str
+) -> tuple[dict[str, Any] | None, str, int]:
+    """Accept an unlisted image when GitLab confirms the project owns it.
+
+    Every pipeline builds a new digest. The digest is kept on the scan and not
+    in ``project_targets``: that list is capped, and schedules scan all of it.
+    """
+
+    refused = "That target is not part of this project."
+    link = project.get("gitlab")
+    if not isinstance(link, dict) or not valid_image_ref(image):
+        return None, refused, 400
+    try:
+        owned = gitlab_project_owns_image(
+            base_url=str(link.get("base_url") or ""),
+            gitlab_project_id=int(link.get("project_id") or 0),
+            image=image,
+        )
+    except GitLabCiError as exc:
+        return None, exc.message, exc.status
+    if not owned:
+        return None, refused, 400
+    return {"kind": "image", "target": image}, "", 200
+
+
 def _parse_slug_mode(
     body: dict[str, Any],
 ) -> tuple[dict[str, Any] | None, str, int]:
@@ -355,19 +382,24 @@ def _parse_slug_mode(
         for item in project.get("targets") or []
         if item.get("kind") == target
     ]
-    if not kind_targets:
-        return None, "This project has no " + target + " target.", 400
     want = (
         (body.get("image") or "").strip()
         if target == "image"
         else (body.get("repo") or "").strip()
     )
+    from_gitlab = target == "image" and bool(want) and bool(project.get("gitlab"))
+    if not kind_targets and not from_gitlab:
+        return None, "This project has no " + target + " target.", 400
     chosen = None
     if want:
         for item in kind_targets:
             if str(item.get("target") or "") == want:
                 chosen = item
                 break
+        if chosen is None and from_gitlab:
+            chosen, refused, status = _gitlab_image_target(project, want)
+            if chosen is None:
+                return None, refused, status
         if chosen is None:
             return None, "That target is not part of this project.", 400
     else:
@@ -490,6 +522,8 @@ def _create() -> Reply:
         "tools": parsed["tools"],
         "requested_sha": parsed["requested_sha"],
     }
+    if parsed["image"]:
+        detail["image"] = parsed["image"]
     gitlab = parsed.get("gitlab")
     if isinstance(gitlab, dict):
         detail["gitlab_project_id"] = gitlab.get("project_id")

@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import threading
 import time
 import urllib.error
@@ -24,6 +25,8 @@ log = logging.getLogger("security_console")
 
 # Opaque client-facing message for host / token / project availability failures.
 UNAVAILABLE = "Project not available for scanning."
+
+_IMAGE_DIGEST = re.compile(r"sha256:[a-f0-9]{64}")
 
 _CACHE_TTL_SECONDS = 45.0
 _CACHE_MAX = 256
@@ -186,6 +189,55 @@ def resolve_gitlab_project(
     }
     _cache_put(cache_key, resolved)
     return resolved
+
+
+def gitlab_project_owns_image(
+    *,
+    base_url: str,
+    gitlab_project_id: int,
+    image: str,
+) -> bool:
+    """Return whether a digest-pinned image is in this project's GitLab registry.
+
+    GitLab supplies the registry prefix, so a caller cannot widen it. Tags are
+    refused because they can move to other content after the check.
+    """
+
+    repository, _, digest = image.partition("@")
+    if _IMAGE_DIGEST.fullmatch(digest) is None:
+        return False
+    if ":" in repository.rsplit("/", 1)[-1]:
+        return False
+    prefix = _registry_image_prefix(base_url, gitlab_project_id)
+    if not prefix:
+        return False
+    return repository == prefix or repository.startswith(prefix + "/")
+
+
+def _registry_image_prefix(base_url: str, gitlab_project_id: int) -> str:
+    """Return the project's registry prefix, or "" when GitLab has none."""
+
+    base = normalize_gitlab_base_url(base_url)
+    if base is None or gitlab_project_id < 1:
+        raise _unavailable("gitlab_base_url_invalid")
+    integration = find_gitlab_integration(base, gitlab_project_id)
+    if integration is None:
+        raise _unavailable("gitlab_instance_not_allowlisted")
+    cache_key = f"registry|{base}|{gitlab_project_id}"
+    cached = _cache_get(cache_key)
+    if cached is not None:
+        return str(cached["prefix"])
+    project = _gitlab_get_json(
+        f"{base}/api/v4/projects/{int(gitlab_project_id)}",
+        token=str(integration.get("secret") or ""),
+        ca_pem=str(integration.get("ca_cert") or ""),
+    )
+    if project is None:
+        raise _unavailable("gitlab_project_not_found")
+    prefix = str(project.get("container_registry_image_prefix") or "")
+    prefix = prefix.strip().rstrip("/")
+    _cache_put(cache_key, {"prefix": prefix})
+    return prefix
 
 
 def clear_resolve_cache() -> None:

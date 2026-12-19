@@ -136,7 +136,7 @@ TLS را پروکسی جلوی کنسول باید تمام کند. `TRUSTED_PRO
 | پورتال → API اسکن | میزبان پورتال، **ناشناخته** | کنسول. Prod فقط loopback و بعد پروکسی؛ Dev پورت 8091 | 443 اگر پروکسی باشد؛ وگرنه 8091. پورت عمومی واقعی **ناشناخته** | تا پروکسی؛ بین پروکسی و کنسول HTTP | مسیر شبکه تا `CONSOLE_URL`، توکن CI، GitLab Integration از قبل ذخیره‌شده |
 | GitLab Runner → API اسکن | Runner، شبکه **ناشناخته** | همان `CONSOLE_URL` | همان | همان | معماری به این مسیر نیاز دارد چون نمونهٔ CI از Runner پول می‌کند. Runner اسکنر اجرا نمی‌کند و به سوکت Docker یا کش Trivy نیاز ندارد |
 | سرور اسکن → GitLab خصوصی | دو مبدأ: پروسهٔ console برای `GET /api/v4/projects/...` و worker برای `git fetch` | host داخل `base_url` اینتگریشن و `http_url_to_repo` | پورت داخل URL؛ پیش‌فرض 443 برای https و 80 برای http. host واقعی **ناشناخته** | اگر scheme برابر https باشد. CA اختیاری integration | egress از شبکهٔ Compose `security-console`؛ توکن Integration؛ آدرس loopback و metadata رد می‌شود؛ RFC1918 مجاز است |
-| سرور اسکن → Registry خصوصی | worker. اگر رمز integration باشد Docker pull؛ وگرنه Trivy با `--image-src remote` | host داخل image ref | پورت داخل ref، وگرنه پورت پیش‌فرض registry. host **ناشناخته** | TLS رجیستری. CA سفارشی رجیستری در کد clone استفاده نمی‌شود و برای registry **موجود نیست** | image باید از قبل target پروژه باشد (حالت slug). رمز در payload CI نیست |
+| سرور اسکن → Registry خصوصی | worker. اگر رمز integration باشد Docker pull؛ وگرنه Trivy با `--image-src remote` | host داخل image ref | پورت داخل ref، وگرنه پورت پیش‌فرض registry. host **ناشناخته** | TLS رجیستری. CA سفارشی رجیستری در کد clone استفاده نمی‌شود و برای registry **موجود نیست** | در حالت slug، image باید target پروژه یا digest متعلق به رجیستری همان پروژهٔ GitLab باشد. رمز در payload CI نیست |
 | سرور اسکن → پورتال (push نتیجه) | — | **موجود نیست** | — | — | تحویل فقط با polling از طرف پورتال یا Runner |
 
 مسیرهای داخلی که پورتال نباید به آن‌ها وصل شود:
@@ -274,7 +274,7 @@ Image با ابزاری غیر از فقط `trivy`: **400** `Image scans run wit
 }
 ```
 
-`target` برابر `repo` یا `image`. برای image فیلد `image` باید عین target ذخیره‌شده باشد و `requested_sha` نباید پر باشد. اگر `repo`/`image` نیاید، اولین target همان نوع انتخاب می‌شود.
+`target` برابر `repo` یا `image`. برای image فیلد `image` باید عین target ذخیره‌شده باشد. پروژهٔ متصل به GitLab به ثبت قبلی نیاز ندارد: ref باید `name@sha256:<64hex>` بدون tag باشد و زیر `container_registry_image_prefix` همان پروژه در GitLab قرار بگیرد. این digest به targetهای پروژه اضافه نمی‌شود. اگر GitLab در دسترس نباشد پاسخ ۴۰۳ است. برای image، `requested_sha` نباید پر باشد. اگر `repo`/`image` نیاید، اولین target همان نوع انتخاب می‌شود.
 
 فیلدهای اختیاری متادیتا، فقط اگر طول مجاز باشد ذخیره می‌شوند: `ref` تا ۲۰۰، `pipeline_id` تا ۶۴، `pipeline_url` تا ۵۰۰ و باید `://` داشته باشد، `trigger` تا ۶۴.
 
@@ -436,7 +436,7 @@ Reuse (`security_console/access.py`، `REUSE_HOURS = 24`):
 | Clone بدون SHA | فقط حالت slug اگر `requested_sha` خالی باشد: `git clone --depth 1` از HEAD شاخهٔ پیش‌فرض. این به branch متحرک وابسته است. حالت GitLab SHA را اجباری کرده |
 | آپلود archive | **موجود نیست** |
 | دانلود artifact از URL دلخواه | **موجود نیست** |
-| Image از registry با digest | قالب `name@sha256:<64hex>` در `valid_image_ref` قبول است، ولی فقط اگر همان رشته از قبل target پروژه باشد و درخواست slug باشد. سرور digest را resolve نمی‌کند و فیلد جدا برنمی‌گرداند. اگر tag بفرستید، پاسخ همان tag است نه digest قطعی |
+| Image از registry با digest | قالب `name@sha256:<64hex>` در `valid_image_ref` قبول است، و درخواست باید slug باشد. یا همان رشته target پروژه است، یا GitLab مالکیت آن را تأیید می‌کند. سرور digest را resolve نمی‌کند و فیلد جدا برنمی‌گرداند. اگر tag بفرستید، پاسخ همان tag است نه digest قطعی |
 | چند image در یک پایپلاین | هر image یک `POST` و یک `id`. وضعیت‌ها مستقل‌اند. API جستجو بر اساس `pipeline_id` **موجود نیست**. حالت GitLab image را اسکن نمی‌کند |
 | مرجع credential به‌جای رمز در payload | برای CI، رمز GitLab/Registry در body نیست. اتصال از روی host با ردیف Integration انجام می‌شود. فیلد `credential_id` **موجود نیست**. اگر integration مطابق نباشد، clone/pull بدون آن رمز است |
 | جلوگیری از URL غیرمجاز | `security_console/repos.py` و `images.py`. فقط http/https. رد: userinfo داخل URL، `file`/`ssh`/`git`، loopback، link-local، `100.64.0.0/10`، نام metadata، IPv6 metadata ابری. RFC1918 مجاز است. redirect گیت خاموش است. `clone_pins` آدرس را برای libcurl پین می‌کند؛ README می‌گوید این پین در برابر Git بدون libcurl کامل نیست |
@@ -604,7 +604,7 @@ curl -sS -D - -X POST "$CONSOLE_URL/api/ci/scans" \
   }'
 ```
 
-ایجاد اسکن image. این مسیر فقط وقتی کار می‌کند که پروژهٔ کنسول از قبل target دقیقاً برابر همین ref داشته باشد. حالت GitLab بالا image نمی‌سازد. Digest در پاسخ به‌صورت فیلد جدا برنمی‌گردد.
+ایجاد اسکن image. پروژهٔ بدون اتصال GitLab باید از قبل target دقیقاً برابر همین ref داشته باشد. پروژهٔ متصل به GitLab به ثبت قبلی نیاز ندارد: ref باید `name@sha256:<64hex>` بدون tag باشد و زیر `container_registry_image_prefix` همان پروژه در GitLab قرار بگیرد. حالت GitLab بالا image نمی‌سازد. Digest در پاسخ به‌صورت فیلد جدا برنمی‌گردد.
 
 ```bash
 curl -sS -D - -X POST "$CONSOLE_URL/api/ci/scans" \
@@ -687,7 +687,7 @@ $CONSOLE_URL/scans/a1b2c3d4e5f6
 3. آدرس Registry، پورت، و اینکه آیا CA خصوصی دارد (کد فعلی CA رجیستری را جداگانه سوار نمی‌کند).
 4. آیا `CI_SCAN_FILE_TOKEN=0` شده یا fallback فایلی هنوز قبول است.
 5. نام توکن صادرشده برای پورتال (نه خود secret در این سند)، تاریخ انقضا، و اینکه چند توکن فعال هم‌زمان هست.
-6. اینکه اسکن image برای پایپلاین لازم است یا نه. اگر بله، امروز هر ref باید از قبل روی پروژهٔ کنسول ثبت شود.
+6. اینکه اسکن image برای پایپلاین لازم است یا نه. برای پروژهٔ متصل به GitLab ثبت دستی ref لازم نیست.
 7. تصمیم صریح دربارهٔ سه سیاست blocking بخش ۱۰: آیا پورتال `policy.passed` را نادیده می‌گیرد (report-only) یا مثال YAML را نگه می‌دارد.
 8. آیا Sonar Community برای زبان‌های کامپایل شونده کافی است، چون build و branch/MR پشتیبانی نشده.
 9. شبکه: egress از VM اسکن به GitLab و Registry و به mirrorهای DB ترivy (`ghcr.io` / `public.ecr.aws` / `mirror.gcr.io`). بدون آن، اسکن با کش کهنه یا Failed ادامه پیدا می‌کند.

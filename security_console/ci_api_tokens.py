@@ -148,6 +148,15 @@ def list_tokens() -> list[dict[str, Any]]:
     return [public_token_row(row) for row in db.list_ci_api_tokens()]
 
 
+def update_token(
+    token_id: int, *, name: str, expires_at: datetime | None
+) -> dict[str, Any] | None:
+    """Change the name or expiry of an active token. The secret stays."""
+
+    row = db.update_ci_api_token(token_id, name=name, expires_at=expires_at)
+    return None if row is None else public_token_row(row)
+
+
 def revoke_token(token_id: int) -> dict[str, Any] | None:
     """Revoke by id; return public row or None if missing."""
 

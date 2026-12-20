@@ -257,6 +257,8 @@ services:
       SONAR_DB_PASSWORD_FILE: /run/sonar/db_password
       GATE_TOKEN_FILE: /run/secrets/gate_token
       CI_SCAN_TOKEN_FILE: /run/secrets/ci_scan_token
+      # Names of CI API tokens that may also write decisions (the portal's).
+      CI_DECISION_TOKEN_NAMES: ${CI_DECISION_TOKEN_NAMES:-}
     secrets:
       - console_jwt_key
       - console_db_password

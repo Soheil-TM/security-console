@@ -92,7 +92,10 @@ def test_scanner_outage_can_be_requeued(monkeypatch: pytest.MonkeyPatch) -> None
     assert result["error"] == "The scanner is unavailable."
 
 
-def test_poll_retries_a_short_outage(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("outage", [urllib.error.URLError("down"), TimeoutError()])
+def test_poll_retries_a_short_outage(
+    monkeypatch: pytest.MonkeyPatch, outage: Exception
+) -> None:
     monkeypatch.setenv("SCANNER_URL", "http://scanner:8092")
     monkeypatch.delenv("SCANNER_TOKEN_FILE", raising=False)
     monkeypatch.setenv("SCANNER_TOKEN", "scanner-token-value-24")
@@ -104,7 +107,7 @@ def test_poll_retries_a_short_outage(monkeypatch: pytest.MonkeyPatch) -> None:
         if request.data:
             return _Body(b'{"id":"abc123def456"}')
         if calls["n"] == 2:
-            raise urllib.error.URLError("down")
+            raise outage
         return _Body(
             b'{"status":"done","phase":"Trivy","findings":[],"sonar":null,"error":""}'
         )

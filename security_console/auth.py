@@ -159,8 +159,10 @@ def install_auth(app: Flask) -> None:
         return _call_db(app, _set_idle_timeout)
 
     from security_console.audit import install_audit
+    from security_console.ci_decisions import install_ci_decisions
     from security_console.ci_scans import install_ci_scans
     from security_console.ci_tokens import install_ci_tokens
+    from security_console.connection_check import install_connection_check
     from security_console.groups import install_groups
     from security_console.integrations import install_integrations
     from security_console.investigate import install_investigate
@@ -176,10 +178,12 @@ def install_auth(app: Flask) -> None:
     install_integrations(app)
     install_schedules(app)
     install_ci_scans(app)
+    install_ci_decisions(app)
     install_ci_tokens(app)
     install_risk(app)
     install_investigate(app)
     install_tasks(app)
+    install_connection_check(app)
     install_audit(app)
 
 
@@ -295,7 +299,9 @@ def _is_ci_scan_path() -> bool:
     path = request.path or ""
     if path.startswith("/api/ci/tokens"):
         return False
-    if request.method == "POST" and path == "/api/ci/scans":
+    if request.method == "POST" and path in {"/api/ci/scans", "/api/ci/decisions"}:
+        return True
+    if request.method == "GET" and path == "/api/ci/decisions":
         return True
     if request.method == "GET" and path.startswith("/api/ci/scans/"):
         rest = path[len("/api/ci/scans/") :]
@@ -356,6 +362,7 @@ def _ci_scan_guard() -> Reply | None:
             "capabilities": {},
         }
         g.ci_token_id = int(row["id"])
+        g.ci_token_name = str(row.get("name") or "")
         ci_api_tokens.touch_last_used(int(row["id"]))
         return None
 

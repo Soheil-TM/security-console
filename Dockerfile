@@ -28,6 +28,8 @@ COPY entrypoint.sh /app/entrypoint.sh
 COPY --from=ui /ui/dist /app/static
 # Self-hosted fonts (after UI dist so they are not overwritten).
 COPY static/fonts /app/static/fonts
+COPY static/ui /app/static/ui
+COPY static/execution_math.js /app/static/execution_math.js
 RUN chmod 755 /app/entrypoint.sh
 EXPOSE 8080
 # Starts as root only to chown secrets/data; entrypoint then drops to uid 10001.

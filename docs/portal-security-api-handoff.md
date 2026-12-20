@@ -642,6 +642,8 @@ $CONSOLE_URL/scans/a1b2c3d4e5f6
 
 - صف و worker جدا از Runner؛ کش Trivy روی سرور اسکن.
 - `POST/GET /api/ci/scans` ناهمگام با 202.
+- `POST /api/ci/decisions`: ثبت تصمیم‌های پورتال روی یافته‌ها، فقط با توکن‌هایی که در `CI_DECISION_TOKEN_NAMES` نام برده شده‌اند.
+- `GET /api/ci/decisions?after=&after_class=`: خواندن تصمیم‌هایی که افراد در خود کنسول گرفته‌اند، با همان توکن‌ها. آنچه پورتال نوشته برنمی‌گردد.
 - پین SHA برای حالت GitLab و رد clone اگر HEAD جور نباشد.
 - چهار ابزار بالا، با وضعیت per-tool.
 - توکن CI قابل revoke، پیش‌فرض ۹۰ روز، نمایش یک‌بار.

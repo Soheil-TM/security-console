@@ -15,6 +15,9 @@ services:
       - ./security_console/runtime.py:/app/security_console/runtime.py:ro
       - ./security_console/registry_pull.py:/app/security_console/registry_pull.py:ro
   console:
+    environment:
+      # The CI API token of the portal may also write decisions.
+      CI_DECISION_TOKEN_NAMES: "gitlab"
     ports:
       - "8091:8080"
     volumes:
@@ -27,6 +30,14 @@ services:
       - ./security_console/queue.py:/app/security_console/queue.py:ro
       - ./security_console/dispatch.py:/app/security_console/dispatch.py:ro
       - ./security_console/db.py:/app/security_console/db.py:ro
+      - ./security_console/auth.py:/app/security_console/auth.py:ro
+      - ./security_console/hints.py:/app/security_console/hints.py:ro
+      - ./security_console/connection_check.py:/app/security_console/connection_check.py:ro
+      - ./security_console/ci_api_tokens.py:/app/security_console/ci_api_tokens.py:ro
+      - ./security_console/ci_tokens.py:/app/security_console/ci_tokens.py:ro
+      - ./security_console/tasks.py:/app/security_console/tasks.py:ro
+      - ./security_console/ci_scans.py:/app/security_console/ci_scans.py:ro
+      - ./security_console/ci_decisions.py:/app/security_console/ci_decisions.py:ro
       - ./security_console/tool_results.py:/app/security_console/tool_results.py:ro
       - ./security_console/access.py:/app/security_console/access.py:ro
       - ./security_console/risk.py:/app/security_console/risk.py:ro
@@ -34,4 +45,6 @@ services:
       - ./security_console/investigate.py:/app/security_console/investigate.py:ro
       - ./tests:/app/tests:ro
       - ./templates/index.html:/app/templates/index.html:ro
+      - ./static/ui:/app/static/ui:ro
+      - ./static/fonts:/app/static/fonts:ro
       - ./entrypoint.sh:/app/entrypoint.sh:ro

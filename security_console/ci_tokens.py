@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -30,6 +31,10 @@ def install_ci_tokens(app: Flask) -> None:
     @app.post("/api/ci/tokens")
     def create_ci_token() -> Reply:
         return _call(app, _create)
+
+    @app.patch("/api/ci/tokens/<int:token_id>")
+    def update_ci_token(token_id: int) -> Reply:
+        return _call(app, lambda: _update(token_id))
 
     @app.post("/api/ci/tokens/<int:token_id>/revoke")
     def revoke_ci_token(token_id: int) -> Reply:
@@ -61,7 +66,11 @@ def _list() -> Reply:
     denied = _require_admin()
     if denied is not None:
         return denied
-    return jsonify(ci_api_tokens.list_tokens())
+    rows = ci_api_tokens.list_tokens()
+    special = _decision_names()
+    for row in rows:
+        row["may_decide"] = row["name"] in special
+    return jsonify(rows)
 
 
 def _create() -> Reply:
@@ -94,6 +103,59 @@ def _create() -> Reply:
     payload = dict(public)
     payload["token"] = plaintext
     return jsonify(payload), 201
+
+
+def _decision_names() -> set[str]:
+    """Names that the server lets write decisions. See ci_decisions."""
+
+    raw = os.environ.get("CI_DECISION_TOKEN_NAMES", "")
+    return {item.strip() for item in raw.split(",") if item.strip()}
+
+
+def _update(token_id: int) -> Reply:
+    denied = _require_admin()
+    if denied is not None:
+        return denied
+    current = next(
+        (row for row in ci_api_tokens.list_tokens() if row["id"] == token_id), None
+    )
+    if current is None:
+        return jsonify({"error": "Not found"}), 404
+    if current["status"] != "active":
+        return jsonify({"error": "Only an active token can be edited."}), 409
+    body = request.get_json(silent=True)
+    if isinstance(body, dict) and not body.get("never") and not body.get("expires_at"):
+        return jsonify({"error": "expires_at is invalid."}), 400
+    parsed, error = _parse_create(body)
+    if parsed is None:
+        return jsonify({"error": error}), 400
+    # The right to write decisions hangs on the name. A rename must not give
+    # it to another token, nor quietly take it from the portal.
+    special = _decision_names()
+    if parsed["name"] != current["name"] and (
+        parsed["name"] in special or current["name"] in special
+    ):
+        return jsonify(
+            {"error": "This name carries the right to write decisions, so it cannot change here."}
+        ), 409
+    row = ci_api_tokens.update_token(
+        token_id, name=parsed["name"], expires_at=parsed["expires_at"]
+    )
+    if row is None:
+        return jsonify({"error": "Only an active token can be edited."}), 409
+    record(
+        action="ci.token.update",
+        target_type="ci_token",
+        target_id=str(row["prefix"]),
+        detail={
+            "id": row["id"],
+            "name": row["name"],
+            "previous_name": current["name"],
+            "expires_at": _iso(row.get("expires_at")),
+            "previous_expires_at": _iso(current.get("expires_at")),
+        },
+    )
+    return jsonify(row)
 
 
 def _revoke(token_id: int) -> Reply:

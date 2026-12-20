@@ -1,6 +1,7 @@
 """Admin-configured GitLab, GitHub, and private-registry connections.
 
-The browser receives the address and whether a token is saved. The token
+The browser receives the address and, for an admin, a short hint of the token
+(first and last characters) so it can be recognised. The whole token
 and CA certificate stay in the database and are sent only to the scanner.
 """
 
@@ -117,7 +118,7 @@ def parse_integration(
 
 
 def public_integration(row: dict[str, Any]) -> dict[str, Any]:
-    """Return one connection without its token or certificate."""
+    """Return one connection. A token leaves only as a short hint."""
 
     return {
         "id": int(row["id"]),
@@ -127,6 +128,9 @@ def public_integration(row: dict[str, Any]) -> dict[str, Any]:
         "username": row.get("username") or "",
         "has_secret": bool(row.get("has_secret")),
         "has_ca": bool(row.get("has_ca")),
+        "secret_hint": row.get("secret_hint"),
+        "ca_hint": row.get("ca_hint"),
+        "updated_at": row.get("updated_at") or "",
     }
 
 
@@ -283,6 +287,8 @@ def _list_connections() -> Reply:
     if not _admin():
         for row in rows:
             row["username"] = ""
+            row["secret_hint"] = None
+            row["ca_hint"] = None
     return jsonify(rows)
 
 

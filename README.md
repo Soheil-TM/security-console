@@ -147,6 +147,20 @@ You may send the same value as `X-CI-Scan-Token` instead of `Authorization: Bear
 
 While the scan is `queued` or `running`, `policy.pending` is true and `policy.passed` is null. When finished, `policy.passed` is a boolean. **Fail the pipeline when `policy.passed` is false.** Reasons can include `scan_failed`, `tool_failed:<name>`, `severity_critical`, `severity_high`, and `sonar_quality_gate_error`. Medium/low/info findings alone do not fail.
 
+### Decisions from the portal
+
+`POST /api/ci/decisions` writes decisions that people make in the portal, so Investigate, Report and the push gate show the same state. Only tokens named in `CI_DECISION_TOKEN_NAMES` (names from **Settings → CI API tokens**, separated by commas) may call it. The default is empty, which turns it off. The file token can never use it.
+
+```bash
+curl -fsS -X POST "$CONSOLE_URL/api/ci/decisions" \
+  -H "Authorization: Bearer $PORTAL_TOKEN" -H "Content-Type: application/json" \
+  -d '{"decisions":[{"scan_id":"<scan_id>","tool":"trivy","check":"CVE-2026-0001","path":"go.mod","status":"accepted_risk","reason":"Only reachable inside the network.","author":"person@example.com"}]}'
+```
+
+Send one of `status` (a disposition status), `finding_class` or `"note": true` for each decision, 1 to 100 in a request. A decision covers every line of that check in that file. For an image finding without a place, send an empty `path`. `assignee` is an email. With `"only_missing": true` a finding that already has a decision is left alone. The answer says how many findings each decision matched and changed. Sending the same decision again changes nothing. Only scans started through the CI API can be decided. Every change is in the audit log as `ci.decision`.
+
+`GET /api/ci/decisions?after=<id>&after_class=<id>` gives the portal the decisions that people make here, so both sides stay the same. The same tokens may call it. It returns statuses and finding classes of projects linked to GitLab, oldest first and at most 200 of each kind, without those the portal wrote. Start with 0, then send back `after` and `after_class` from the last answer; `more` says that there is another part. `lines` counts what every line of that check in that file has now (`""` is undecided), because the portal decides about a file and not about a line. `now` is this server's clock.
+
 ## CI push gate
 
 After a **project** scan is triaged and an admin or project lead clicks **Accept risk for push**, CI can ask whether that commit is approved.

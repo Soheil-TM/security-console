@@ -224,7 +224,9 @@ def _request(method: str, path: str, body: dict[str, Any] | None, timeout: int) 
         raise RuntimeError(
             f"The scanner rejected the scan ({exc.code}). {detail}"
         ) from exc
-    except urllib.error.URLError as exc:
+    except (urllib.error.URLError, TimeoutError) as exc:
+        # A slow answer is raised as a bare TimeoutError, not as a URLError.
+        # The job goes on in the worker, so it is an outage and not a failure.
         raise ScannerDeferred("scanner_unavailable") from exc
     if not raw:
         return {}

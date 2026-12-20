@@ -5,13 +5,14 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from security_console.hints import certificate_hint, secret_hint
 from security_console.secrets import read_secret as _read_secret
 
 SCHEMA = (
@@ -866,6 +867,22 @@ MIGRATIONS = (
             'needs_review',
             'resolved'
         ))
+    """,
+    """
+    ALTER TABLE finding_disposition_notes
+        ADD COLUMN IF NOT EXISTS origin text NOT NULL DEFAULT ''
+    """,
+    """
+    ALTER TABLE finding_class_override_events
+        ADD COLUMN IF NOT EXISTS origin text NOT NULL DEFAULT ''
+    """,
+    """
+    ALTER TABLE tasks
+        ADD COLUMN IF NOT EXISTS priority text NOT NULL DEFAULT 'normal'
+        CHECK (priority IN ('low', 'normal', 'high', 'urgent'))
+    """,
+    """
+    ALTER TABLE tasks ADD COLUMN IF NOT EXISTS due_date date
     """,
 )
 
@@ -2343,15 +2360,23 @@ def list_integrations() -> list[dict[str, Any]]:
     with connect() as conn:
         rows = conn.execute(
             """
-            SELECT id, kind, name, base_url, username,
+            SELECT id, kind, name, base_url, username, secret, ca_cert,
                    secret <> '' AS has_secret,
-                   ca_cert <> '' AS has_ca
+                   ca_cert <> '' AS has_ca,
+                   updated_at
             FROM integrations
             ORDER BY name
             """
         ).fetchall()
         conn.commit()
-    return [dict(row) for row in rows]
+    out = []
+    for row in rows:
+        item = dict(row)
+        item["secret_hint"] = secret_hint(str(item.pop("secret") or ""))
+        item["ca_hint"] = certificate_hint(str(item.pop("ca_cert") or ""))
+        item["updated_at"] = _stamp(item.get("updated_at"))
+        out.append(item)
+    return out
 
 
 def integration_secrets() -> list[dict[str, Any]]:
@@ -2500,6 +2525,28 @@ def revoke_ci_api_token(token_id: int) -> dict[str, Any] | None:
             WHERE id = %s
             """,
             (token_id,),
+        ).fetchone()
+        conn.commit()
+    return _ci_api_token_from_row(dict(row)) if row else None
+
+
+def update_ci_api_token(
+    token_id: int, *, name: str, expires_at: datetime | None
+) -> dict[str, Any] | None:
+    """Rename an active token or move its expiry. Return None when not active."""
+
+    with connect() as conn:
+        row = conn.execute(
+            """
+            UPDATE ci_api_tokens
+            SET name = %s, expires_at = %s
+            WHERE id = %s
+              AND revoked_at IS NULL
+              AND (expires_at IS NULL OR expires_at > now())
+            RETURNING id, name, prefix, token_hash, created_by, created_at,
+                      expires_at, last_used_at, revoked_at, gitlab_path_prefix
+            """,
+            (name, expires_at, token_id),
         ).fetchone()
         conn.commit()
     return _ci_api_token_from_row(dict(row)) if row else None
@@ -3628,12 +3675,13 @@ def upsert_class_override(
     finding_class: str,
     reason: str,
     updated_by: str,
-    updated_by_user_id: int,
+    updated_by_user_id: int | None,
     scan_id: str,
     baseline_class: str = "",
     if_updated_at: str | None = None,
     audit_action: str = "finding_class.override",
     audit_detail: dict[str, Any] | None = None,
+    origin: str = "",
 ) -> dict[str, Any]:
     """Insert or replace one class override, event, and audit in one transaction.
 
@@ -3697,9 +3745,9 @@ def upsert_class_override(
             """
             INSERT INTO finding_class_override_events (
                 project_key, finding_key, previous_class, new_class, reason,
-                actor_user_id, actor_username, scan_id
+                actor_user_id, actor_username, scan_id, origin
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 project_key,
@@ -3710,6 +3758,7 @@ def upsert_class_override(
                 updated_by_user_id,
                 updated_by,
                 scan_id,
+                origin,
             ),
         )
         detail = dict(audit_detail or {})
@@ -3909,6 +3958,144 @@ def upsert_disposition(
     return _disposition_from_row(loaded)
 
 
+def find_portal_user(email: str) -> dict[str, Any] | None:
+    """Return the enabled user with this email, or with its name part."""
+
+    text = str(email or "").strip().lower()
+    if not text:
+        return None
+    with connect() as conn:
+        row = conn.execute(
+            """
+            SELECT id, username FROM users
+            WHERE disabled = false
+              AND (lower(email) = %s OR (email = '' AND lower(username) = %s))
+            ORDER BY lower(email) = %s DESC, id
+            LIMIT 1
+            """,
+            (text, text.split("@", 1)[0], text),
+        ).fetchone()
+        conn.commit()
+    return dict(row) if row else None
+
+
+def save_portal_decision(
+    *,
+    project_key: str,
+    finding_keys: list[str],
+    status: str,
+    reason: str,
+    assignee_user_id: int | None,
+    author: str,
+    author_user_id: int | None,
+    scan_id: str,
+    only_missing: bool = False,
+) -> int:
+    """Write one portal decision to many findings and return how many changed.
+
+    An empty status adds a note: the finding keeps its status and reason, and
+    one without a decision becomes needs_review. A finding that already has
+    this decision is left alone, so the portal may send it again.
+    """
+
+    with connect() as conn:
+        rows = conn.execute(
+            """
+            WITH saved AS (
+                INSERT INTO finding_dispositions AS d (
+                    project_key, finding_key, status, reason, assignee_user_id,
+                    updated_by, updated_by_user_id, scan_id, updated_at
+                )
+                SELECT %(project)s, k.key, COALESCE(NULLIF(%(status)s, ''), 'needs_review'),
+                       %(reason)s, %(assignee)s, %(author)s, %(author_id)s, %(scan)s, now()
+                FROM (SELECT DISTINCT unnest(%(keys)s::text[]) AS key) AS k
+                ON CONFLICT (project_key, finding_key) DO UPDATE SET
+                    status = CASE WHEN %(status)s = '' THEN d.status ELSE EXCLUDED.status END,
+                    reason = CASE WHEN %(status)s = '' THEN d.reason ELSE EXCLUDED.reason END,
+                    assignee_user_id = CASE WHEN %(status)s = '' THEN d.assignee_user_id
+                                            ELSE EXCLUDED.assignee_user_id END,
+                    updated_by = EXCLUDED.updated_by,
+                    updated_by_user_id = EXCLUDED.updated_by_user_id,
+                    scan_id = EXCLUDED.scan_id,
+                    updated_at = now()
+                WHERE NOT %(only_missing)s AND (
+                    %(status)s = '' OR d.status <> EXCLUDED.status OR d.reason <> EXCLUDED.reason
+                    OR d.assignee_user_id IS DISTINCT FROM EXCLUDED.assignee_user_id)
+                RETURNING d.finding_key, d.status, d.assignee_user_id
+            )
+            INSERT INTO finding_disposition_notes (
+                project_key, finding_key, status, reason, assignee_user_id,
+                author_user_id, author_username, scan_id, origin
+            )
+            SELECT %(project)s, finding_key, status, %(reason)s, assignee_user_id,
+                   %(author_id)s, %(author)s, %(scan)s, 'portal'
+            FROM saved
+            RETURNING id
+            """,
+            {
+                "project": project_key,
+                "keys": finding_keys,
+                "status": status,
+                "reason": reason,
+                "assignee": assignee_user_id,
+                "author": author,
+                "author_id": author_user_id,
+                "scan": scan_id,
+                "only_missing": only_missing,
+            },
+        ).fetchall()
+        conn.commit()
+    return len(rows)
+
+
+def list_console_decisions(
+    *, after_status: int, after_class: int, limit: int
+) -> tuple[datetime, list[dict[str, Any]]]:
+    """Return decisions people made here on GitLab projects, oldest of each kind first.
+
+    Those the portal wrote are left out. The last seconds are too, because a
+    row with a smaller id may still be on its way. The time is this database's,
+    so a reader with another clock can correct for it.
+    """
+
+    with connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT * FROM (
+                (SELECT 'status' AS kind, n.id, n.project_key, n.finding_key,
+                       n.status AS value, n.reason, n.author_username AS author,
+                       COALESCE(u.username, '') AS assignee, n.scan_id, n.created_at,
+                       l.gitlab_base_url, l.gitlab_project_id
+                FROM finding_disposition_notes AS n
+                JOIN projects AS p ON p.slug = n.project_key
+                JOIN project_gitlab_links AS l ON l.project_id = p.id
+                LEFT JOIN users AS u ON u.id = n.assignee_user_id
+                WHERE n.id > %(status)s AND n.origin = ''
+                  AND n.created_at < now() - interval '3 seconds'
+                ORDER BY n.id LIMIT %(limit)s)
+                UNION ALL
+                (SELECT 'class', e.id, e.project_key, e.finding_key,
+                       e.new_class, e.reason, e.actor_username,
+                       '', e.scan_id, e.created_at,
+                       l.gitlab_base_url, l.gitlab_project_id
+                FROM finding_class_override_events AS e
+                JOIN projects AS p ON p.slug = e.project_key
+                JOIN project_gitlab_links AS l ON l.project_id = p.id
+                WHERE e.id > %(class)s AND e.origin = ''
+                  AND e.created_at < now() - interval '3 seconds'
+                ORDER BY e.id LIMIT %(limit)s)
+            ) AS made
+            ORDER BY kind, id
+            """,
+            {"status": after_status, "class": after_class, "limit": limit},
+        ).fetchall()
+        now = conn.execute("SELECT now() AS now").fetchone()
+        conn.commit()
+    if now is None:
+        raise RuntimeError("the database did not tell the time")
+    return now["now"], [dict(row) for row in rows]
+
+
 def list_project_assignees(project_key: str) -> list[dict[str, Any]]:
     """Return members of groups that own this project.
 
@@ -3967,6 +4154,65 @@ def list_my_assignments(user_id: int) -> list[dict[str, Any]]:
         ).fetchall()
         conn.commit()
     return [_disposition_from_row(dict(row)) for row in rows]
+
+
+def list_assignments_by(user_id: int) -> list[dict[str, Any]]:
+    """Return open findings this user handed to someone else."""
+
+    with connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT d.id, d.project_key, d.finding_key, d.status, d.reason,
+                   d.assignee_user_id, d.updated_by, d.updated_by_user_id,
+                   d.scan_id, d.created_at, d.updated_at,
+                   u.username AS assignee_username
+            FROM finding_dispositions AS d
+            JOIN users AS u ON u.id = d.assignee_user_id
+            WHERE d.assignee_user_id <> %s
+              AND d.status IN (
+                    'true_positive', 'needs_review', 'risk_proposed'
+              )
+              AND EXISTS (
+                    SELECT 1 FROM finding_disposition_notes AS n
+                    WHERE n.project_key = d.project_key
+                      AND n.finding_key = d.finding_key
+                      AND n.author_user_id = %s
+                      AND n.assignee_user_id = d.assignee_user_id
+              )
+            ORDER BY d.updated_at DESC
+            LIMIT 100
+            """,
+            (user_id, user_id),
+        ).fetchall()
+        conn.commit()
+    return [_disposition_from_row(dict(row)) for row in rows]
+
+
+def recent_tool_results(limit: int = 300) -> list[dict[str, Any]]:
+    """Return the tool rows of the newest finished scans, without findings."""
+
+    with connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT tools, tool_results, error, status, created_at, finished_at
+            FROM scans
+            WHERE status IN ('done', 'failed')
+            ORDER BY created_at DESC
+            LIMIT %s
+            """,
+            (limit,),
+        ).fetchall()
+        conn.commit()
+    return [dict(row) for row in rows]
+
+
+def server_version() -> str:
+    """Return the database version. Used to prove the database answers."""
+
+    with connect() as conn:
+        row = conn.execute("SHOW server_version").fetchone()
+        conn.commit()
+    return str(row["server_version"]) if row else ""
 
 
 def user_in_project_groups(user_id: int, project_key: str) -> bool:
@@ -4150,6 +4396,48 @@ def mark_risk_acceptance_executed(acceptance_id: int) -> None:
         conn.commit()
 
 
+_TASK_SELECT = """
+    SELECT t.id, t.group_id, t.project_id, t.title, t.body, t.status,
+           t.priority, t.due_date, t.creator_user_id, t.assignee_user_id,
+           t.version, t.created_at, t.updated_at,
+           pg.name AS group_name,
+           p.slug AS project_slug, p.name AS project_name,
+           cu.username AS creator_username,
+           au.username AS assignee_username,
+           (SELECT count(*) FROM task_events AS e
+             WHERE e.task_id = t.id AND e.event = 'comment') AS comment_count
+    FROM tasks AS t
+    JOIN project_groups AS pg ON pg.id = t.group_id
+    LEFT JOIN projects AS p ON p.id = t.project_id
+    LEFT JOIN users AS cu ON cu.id = t.creator_user_id
+    LEFT JOIN users AS au ON au.id = t.assignee_user_id
+"""
+
+
+def _task_row(conn: Any, task_id: int) -> dict[str, Any] | None:
+    row = conn.execute(_TASK_SELECT + " WHERE t.id = %s", (task_id,)).fetchone()
+    return _task_from_row(dict(row)) if row else None
+
+
+def _task_event(
+    conn: Any,
+    task_id: int,
+    actor_user_id: int,
+    actor_username: str,
+    event: str,
+    detail: dict[str, Any] | None = None,
+) -> None:
+    conn.execute(
+        """
+        INSERT INTO task_events (
+            task_id, actor_user_id, actor_username, event, detail
+        )
+        VALUES (%s, %s, %s, %s, %s)
+        """,
+        (task_id, actor_user_id, actor_username, event, Jsonb(detail or {})),
+    )
+
+
 def insert_task(
     *,
     group_id: int,
@@ -4158,62 +4446,118 @@ def insert_task(
     body: str,
     creator_user_id: int,
     assignee_user_id: int | None,
+    priority: str = "normal",
+    due_date: date | None = None,
+    actor_username: str = "",
 ) -> dict[str, Any]:
     with connect() as conn:
         row = conn.execute(
             """
             INSERT INTO tasks (
                 group_id, project_id, title, body, creator_user_id,
-                assignee_user_id
+                assignee_user_id, priority, due_date
             )
-            VALUES (%s, %s, %s, %s, %s, %s)
-            RETURNING id, group_id, project_id, title, body, status,
-                      creator_user_id, assignee_user_id, version,
-                      created_at, updated_at
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            RETURNING id
             """,
-            (group_id, project_id, title, body, creator_user_id, assignee_user_id),
+            (
+                group_id,
+                project_id,
+                title,
+                body,
+                creator_user_id,
+                assignee_user_id,
+                priority,
+                due_date,
+            ),
         ).fetchone()
-        conn.execute(
-            """
-            INSERT INTO task_events (task_id, actor_user_id, actor_username, event)
-            VALUES (%s, %s, %s, 'created')
-            """,
-            (int(row["id"]), creator_user_id, ""),
-        )
+        if row is None:
+            raise RuntimeError("task insert did not return an id")
+        task_id = int(row["id"])
+        _task_event(conn, task_id, creator_user_id, actor_username, "created")
+        task = _task_row(conn, task_id)
         conn.commit()
-    return _task_from_row(dict(row))
+    if task is None:
+        raise RuntimeError("task insert did not return a row")
+    return task
 
 
 def get_task(task_id: int) -> dict[str, Any] | None:
     with connect() as conn:
-        row = conn.execute(
-            """
-            SELECT id, group_id, project_id, title, body, status,
-                   creator_user_id, assignee_user_id, version,
-                   created_at, updated_at
-            FROM tasks WHERE id = %s
-            """,
-            (task_id,),
-        ).fetchone()
+        task = _task_row(conn, task_id)
         conn.commit()
-    return _task_from_row(dict(row)) if row else None
+    return task
 
 
-def list_tasks_for_group(group_id: int) -> list[dict[str, Any]]:
+def list_tasks(group_ids: list[int] | None) -> list[dict[str, Any]]:
+    """Return tasks of these groups, or of every group when None."""
+
     with connect() as conn:
         rows = conn.execute(
-            """
-            SELECT id, group_id, project_id, title, body, status,
-                   creator_user_id, assignee_user_id, version,
-                   created_at, updated_at
-            FROM tasks
-            WHERE group_id = %s
-            ORDER BY updated_at DESC
+            _TASK_SELECT
+            + """
+            WHERE (%s::bigint[] IS NULL OR t.group_id = ANY(%s::bigint[]))
+            ORDER BY t.updated_at DESC
+            LIMIT 1000
             """,
-            (group_id,),
+            (group_ids, group_ids),
         ).fetchall()
         conn.commit()
     return [_task_from_row(dict(row)) for row in rows]
+
+
+def list_tasks_for_group(group_id: int) -> list[dict[str, Any]]:
+    return list_tasks([group_id])
+
+
+def list_task_members(group_ids: list[int] | None) -> list[dict[str, Any]]:
+    """Return active members of these groups, for the assignee list."""
+
+    with connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT m.group_id, m.lead, u.id, u.username,
+                   u.first_name, u.last_name
+            FROM group_members AS m
+            JOIN users AS u ON u.id = m.user_id
+            WHERE NOT u.disabled
+              AND (%s::bigint[] IS NULL OR m.group_id = ANY(%s::bigint[]))
+            ORDER BY u.username
+            """,
+            (group_ids, group_ids),
+        ).fetchall()
+        conn.commit()
+    return [dict(row) for row in rows]
+
+
+def update_task(
+    task_id: int,
+    *,
+    version: int,
+    changes: dict[str, Any],
+    actor_user_id: int,
+    actor_username: str,
+    detail: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Replace some fields. Return None when someone else saved first."""
+
+    columns = ("title", "body", "priority", "due_date", "project_id", "assignee_user_id")
+    names = [name for name in columns if name in changes]
+    with connect() as conn:
+        row = conn.execute(
+            "UPDATE tasks SET "
+            + "".join(f"{name} = %s, " for name in names)
+            + "version = version + 1, updated_at = now() "
+            "WHERE id = %s AND version = %s RETURNING id",
+            (*[changes[name] for name in names], task_id, version),
+        ).fetchone()
+        if row is None:
+            conn.commit()
+            return None
+        _task_event(conn, task_id, actor_user_id, actor_username, "edited", detail)
+        task = _task_row(conn, task_id)
+        conn.commit()
+    return task
 
 
 def update_task_status(
@@ -4224,55 +4568,91 @@ def update_task_status(
     actor_user_id: int,
     actor_username: str,
     event: str,
+    note: str = "",
 ) -> dict[str, Any] | None:
+    detail = {"status": status}
+    if note:
+        detail["note"] = note
     with connect() as conn:
         row = conn.execute(
             """
             UPDATE tasks
             SET status = %s, version = version + 1, updated_at = now()
             WHERE id = %s AND version = %s
-            RETURNING id, group_id, project_id, title, body, status,
-                      creator_user_id, assignee_user_id, version,
-                      created_at, updated_at
+            RETURNING id
             """,
             (status, task_id, version),
         ).fetchone()
         if row is None:
             conn.commit()
             return None
-        conn.execute(
-            """
-            INSERT INTO task_events (
-                task_id, actor_user_id, actor_username, event, detail
-            )
-            VALUES (%s, %s, %s, %s, %s)
-            """,
-            (
-                task_id,
-                actor_user_id,
-                actor_username,
-                event,
-                Jsonb({"status": status}),
-            ),
-        )
+        _task_event(conn, task_id, actor_user_id, actor_username, event, detail)
+        task = _task_row(conn, task_id)
         conn.commit()
-    return _task_from_row(dict(row))
+    return task
+
+
+def add_task_comment(
+    task_id: int, *, actor_user_id: int, actor_username: str, text: str
+) -> None:
+    with connect() as conn:
+        _task_event(
+            conn, task_id, actor_user_id, actor_username, "comment", {"text": text}
+        )
+        conn.execute("UPDATE tasks SET updated_at = now() WHERE id = %s", (task_id,))
+        conn.commit()
+
+
+def list_task_events(task_id: int) -> list[dict[str, Any]]:
+    """Return the latest history of one task, oldest first."""
+
+    with connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT id, actor_username, event, detail, created_at
+            FROM task_events
+            WHERE task_id = %s
+            ORDER BY id DESC
+            LIMIT 200
+            """,
+            (task_id,),
+        ).fetchall()
+        conn.commit()
+    return [
+        {
+            "id": int(row["id"]),
+            "actor": str(row["actor_username"] or ""),
+            "event": str(row["event"]),
+            "detail": row["detail"] if isinstance(row["detail"], dict) else {},
+            "created_at": _stamp(row["created_at"]),
+        }
+        for row in reversed(rows)
+    ]
 
 
 def _task_from_row(row: dict[str, Any]) -> dict[str, Any]:
+    due = row.get("due_date")
     return {
         "id": int(row["id"]),
         "group_id": int(row["group_id"]),
+        "group_name": str(row.get("group_name") or ""),
         "project_id": int(row["project_id"]) if row.get("project_id") is not None else None,
+        "project_slug": str(row.get("project_slug") or ""),
+        "project_name": str(row.get("project_name") or ""),
         "title": str(row.get("title") or ""),
         "body": str(row.get("body") or ""),
         "status": str(row.get("status") or ""),
+        "priority": str(row.get("priority") or "normal"),
+        "due_date": due.isoformat() if due else "",
         "creator_user_id": int(row["creator_user_id"]),
+        "creator_username": str(row.get("creator_username") or ""),
         "assignee_user_id": (
             int(row["assignee_user_id"])
             if row.get("assignee_user_id") is not None
             else None
         ),
+        "assignee_username": str(row.get("assignee_username") or ""),
+        "comment_count": int(row.get("comment_count") or 0),
         "version": int(row.get("version") or 1),
         "created_at": _stamp(row.get("created_at")),
         "updated_at": _stamp(row.get("updated_at")),

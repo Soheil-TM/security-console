@@ -152,7 +152,7 @@ def _call(app: Flask, action: Callable[[], Reply]) -> Reply:
         return jsonify({"error": "Sign-in is unavailable."}), 503
 
 
-def _ci_user() -> dict[str, Any]:
+def ci_user() -> dict[str, Any]:
     user = getattr(g, "user", None)
     if isinstance(user, dict) and user.get("username") == "ci":
         return user
@@ -192,7 +192,7 @@ def _prune_rate_maps(now: float) -> None:
             store.pop(next(iter(store)))
 
 
-def _ci_rate_limited(project_key: tuple[str, int] | None = None) -> bool:
+def ci_rate_limited(project_key: tuple[str, int] | None = None) -> bool:
     """Return True when global, per-token, or per-project budget is exhausted.
 
     Order: global → per-token → per-GitLab-project. Single console process.
@@ -448,14 +448,14 @@ def _create() -> Reply:
     if _lock is None or _scans is None or _save is None or _utcnow is None:
         return jsonify({"error": "CI scan API is not ready."}), 503
     body = request.get_json(silent=True)
-    if _ci_rate_limited(_rate_project_key_from_body(body)):
+    if ci_rate_limited(_rate_project_key_from_body(body)):
         return jsonify({"error": "Too many CI scan requests. Try again shortly."}), 429
     parsed, error, code = _parse_create_body(body)
     if parsed is None:
         return jsonify({"error": error}), code
 
     project = parsed["project"]
-    user = _ci_user()
+    user = ci_user()
     with _lock:
         items = db.list_ci_reuse_candidates(int(project["id"]), 0 if parsed["force"] else REUSE_HOURS)
         reusable = find_reusable_scan(
@@ -547,7 +547,7 @@ def _get(scan_id: str) -> Reply:
     item = db.get_scan_row(text)
     if item is None:
         return jsonify({"error": "Not found"}), 404
-    shown = _public_scan(_ci_user(), item)
+    shown = _public_scan(ci_user(), item)
     if shown is None:
         return jsonify({"error": "Not found"}), 404
     return jsonify(shown)
